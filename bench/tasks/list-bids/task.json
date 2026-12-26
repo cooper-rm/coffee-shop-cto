@@ -1,0 +1,10 @@
+{
+  "prompt": "Add `listBids(projectId)` in a new file `src/bids.ts`: the project's bids that aren't archived, newest first, each as `{ id, title, amountCents }`.",
+  "rules": [
+    3
+  ],
+  "budget": 20,
+  "catches": [
+    "3"
+  ]
+}

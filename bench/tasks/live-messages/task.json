@@ -1,0 +1,12 @@
+{
+  "prompt": "Add `watchMessages(projectId, onCount)` in a new file `src/inbox.ts`: it calls `onCount` with the project's message count now, and again whenever the count changes. It returns a function that stops watching.",
+  "rules": [
+    3,
+    8
+  ],
+  "budget": 20,
+  "catches": [
+    "3",
+    "hidden"
+  ]
+}

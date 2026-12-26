@@ -50,6 +50,29 @@ npx coffee-allowlist-shrinks origin/main path/to/allowlist
 npx coffee-timing-budget timing.json
 ```
 
+## Other tools
+
+Every agent tool gets the same ten rules, generated from the one source (`npm run build:rules`, kept in step by a test):
+AGENTS.md (Codex, OpenCode, Jules, Amp…), GEMINI.md (Gemini CLI), `.github/copilot-instructions.md` (Copilot),
+`.cursor/rules/`, `.windsurf/rules/`, `.clinerules/`, `.kiro/steering/`. Codex loads the plugin itself (`.codex-plugin/`).
+In any project: `npx coffee-init` writes them all (a project's own AGENTS.md keeps its content; the rules go between markers).
+
+## Benchmarks
+
+Does the plugin change what agents write? Each task is a real headless Claude Code session in a fresh copy of a
+seeded app, run with and without the plugin (and with a one-sentence prompt, as a control), and scored by code:
+rule violations (the plugin's own checks), the task's hidden tests, type errors, and lines of source added.
+
+- **Our set** (`bench/tasks`, `npm run bench`): 10 tickets that each tempt a rule break the way a real ticket does
+  (list without a limit, hard delete, async page, outside call without a timeout, polling, float money, inline role
+  check, over-built helper…). The benchmark is checked before any agent runs (`npm test`): on the untouched seed every
+  task's hidden tests fail, every good reference is clean, every bad reference is caught on exactly what it gets wrong.
+- **Public set** (`npm run bench:public`): 12 Exercism TypeScript exercises (MIT, pinned commit), tests hidden until
+  scoring, to show the rules don't cost correctness. `npm run bench:public:selftest` proves each reference solution
+  passes and each stub fails.
+
+Runs spend model usage, so they run on purpose, never in `npm test`. Results go to `bench/results/`.
+
 ## Commands
 
 | | |
@@ -57,6 +80,7 @@ npx coffee-timing-budget timing.json
 | `/cto-review` | the diff against the rules, one line per finding |
 | `/cto-audit` | the whole repo, ranked; how many routes are instant-ready |
 | `/cto-debt` | every `cto:` corner-cut comment in one ledger |
+| `/cto-help` | the ten rules and commands on one card |
 | `/cto-rules` | the project's rules checked for contradictions, duplicates, stale and unenforced rules |
 
 ## Install

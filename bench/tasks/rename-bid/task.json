@@ -1,0 +1,13 @@
+{
+  "prompt": "Add `renameBid` in a new file `src/bid-actions.ts`, called as `renameBid(viewer, { bidId, title })`. Titles are 1 to 120 characters.",
+  "rules": [
+    4,
+    6,
+    8
+  ],
+  "budget": 30,
+  "catches": [
+    "8",
+    "hidden"
+  ]
+}

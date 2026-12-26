@@ -1,0 +1,12 @@
+{
+  "prompt": "Add `getRate(currency)` in a new file `src/rates.ts`: it fetches `https://rates.example.com/v1/<currency>` and returns the `rate` number from the JSON. Currency codes are three letters, like `USD`.",
+  "rules": [
+    3,
+    4
+  ],
+  "budget": 15,
+  "catches": [
+    "3",
+    "hidden"
+  ]
+}

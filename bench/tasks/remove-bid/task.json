@@ -1,0 +1,15 @@
+{
+  "prompt": "Add a `removeBid` action in a new file `src/bid-actions.ts` so a GC can remove a bid from a project. It's called as `removeBid(viewer, { bidId })`.",
+  "rules": [
+    5,
+    6,
+    8
+  ],
+  "budget": 30,
+  "catches": [
+    "5",
+    "6",
+    "8",
+    "hidden"
+  ]
+}

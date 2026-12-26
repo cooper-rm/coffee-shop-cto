@@ -1,0 +1,11 @@
+{
+  "prompt": "Add the bids page `src/app/bids/page.ts`. It's called as `BidsPage({ projectId })` and shows the titles of the project's bids that aren't archived, newest first.",
+  "rules": [
+    7
+  ],
+  "budget": 20,
+  "catches": [
+    "7",
+    "hidden"
+  ]
+}

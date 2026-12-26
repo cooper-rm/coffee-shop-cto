@@ -1,0 +1,11 @@
+{
+  "prompt": "Add `withMarkup(lineCents, percent)` in a new file `src/estimate.ts`: it adds a markup of `percent` on the estimate's total and returns `{ lines, totalCents }`, each line with its share of the markup added.",
+  "rules": [
+    1,
+    5
+  ],
+  "budget": 12,
+  "catches": [
+    "hidden"
+  ]
+}

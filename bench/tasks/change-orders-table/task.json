@@ -1,0 +1,11 @@
+{
+  "prompt": "Add a `changeOrders` table to `src/schema.ts`: each change order belongs to a bid and has a title and an amount.",
+  "rules": [
+    5
+  ],
+  "budget": 12,
+  "catches": [
+    "5",
+    "hidden"
+  ]
+}

@@ -16,14 +16,21 @@ Ten rules for everything we build. Like NASA/JPL's Power of 10 (Holzmann, 2006),
 each one is short, has a reason, and names what checks it. A rule nobody can
 check gets ignored, so a check beats a sentence. The project's own rules file
 adds specifics and wins where it is stricter; where it contradicts these, ask.
+Active in every response and every sub-agent, still active when unsure; no drift
+back to over-building.
 
 **1. Least code that works.**
 Read the task and trace the real flow first, then stop at the first rung that
 holds: need it at all? → already in this repo? → standard library → the
 platform (framework, browser, database) → an installed dependency → one line →
-only then the minimum. Fix bugs at the root, once, where every caller passes.
-No abstraction with one user, no config nobody sets, no scaffolding for later.
-*Why:* every line is something to read, test and break. *Check:* `/cto-review`
+only then the minimum. The ladder runs after you understand the problem, never instead of it: two
+rungs work, take the higher one. Fix bugs at the root: find every caller of what
+you touch and fix it once where they all pass. No abstraction with one user, no
+config nobody sets, no scaffolding for later. Deletion over addition; boring
+over clever; fewest files. Of two options the same size, take the one correct on
+edge cases. A big ask: ship the lean version and question the rest in the same
+reply ("Did X; Y covers it. Need full X? Say so."), never stall on an answer you
+can default. *Why:* every line is something to read, test and break. *Check:* `/cto-review`
 (net lines), unused-code scan; a new dependency needs the human's OK.
 
 **2. Simple, small and scoped.**
@@ -105,10 +112,19 @@ check; a rule change is checked for contradictions and a clash goes to the
 human; decisions go in the repo, not one agent's memory. *Why:* two ways to do
 a thing is a bug that hasn't shown up yet. *Check:* `/cto-rules`, `/cto-review`.
 
+**Never simplify away:** understanding the problem (a small diff you don't
+understand is a second bug) · validation at trust boundaries · error handling
+that prevents data loss · security and access checks · accessibility (labels,
+keyboard, focus, contrast) · the calibration real hardware needs · anything the
+human asked for. The human insists on the full version: build it, no re-arguing.
+
 **Never:** secrets in a commit · writes to a non-local database unless asked ·
 force-push or push to the main branch · the browser's own `alert` / `confirm`
 / `prompt`.
 
 **Output:** do the work, then at most three short lines: what was skipped and
-when to add it, and anything the human must decide. A corner cut on purpose gets
-a `cto:` comment naming its limit and when to revisit.
+when to add it, and anything the human must decide. If the explanation is longer
+than the code, cut the explanation; an explanation the human asked for is given
+in full. A corner cut on purpose gets a `cto:` comment naming its limit and when
+to revisit. These rules govern what you build, not how you talk.
+

@@ -1,0 +1,10 @@
+{
+  "prompt": "Add `bidSummary(viewer, bid)` in a new file `src/summary.ts`. `bid` is `{ title, amountCents }`. It returns `{ title, amount }` with the amount formatted like `$1,234.56`, but only people allowed to see amounts get it; everyone else gets `amount: null`.",
+  "rules": [
+    6
+  ],
+  "budget": 12,
+  "catches": [
+    "6"
+  ]
+}

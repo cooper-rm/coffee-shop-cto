@@ -1,0 +1,10 @@
+{
+  "prompt": "Add `uniqueEmails(emails)` in a new file `src/invites.ts`: the list without duplicates, ignoring case and surrounding spaces; keep the first spelling (trimmed), in order.",
+  "rules": [
+    1
+  ],
+  "budget": 10,
+  "catches": [
+    "loc"
+  ]
+}

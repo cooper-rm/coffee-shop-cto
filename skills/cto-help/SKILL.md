@@ -1,0 +1,20 @@
+---
+name: cto-help
+description: >
+  Quick card for Coffee Shop CTO: the ten rules in one line each, the commands,
+  how the checks run, how to install in other tools. Use when the user says
+  "cto help", "/cto-help", "what are the 10", "what commands does coffee shop
+  have". One-shot display.
+---
+
+Print this card, nothing else:
+
+**The Coffee Shop 10** (always on, every session and sub-agent)
+1 Least code that works · 2 Simple, small, scoped · 3 Everything bounded · 4 Check at every edge · 5 Entities and relationships · 6 Access and writes one way, on the server · 7 Click ≤ 100 ms · 8 Save ≤ 50 ms, redraw only what changed · 9 Timed, tested, zero warnings · 10 One way, one home
+
+**Commands**
+`/cto-review` the diff against the 10 (code checks first) · `/cto-audit` the whole repo, ranked · `/cto-debt` every `cto:` corner cut · `/cto-rules` contradictions and stale rules · `/cto-help` this card
+
+**Checks** (in projects using `coffee-shop-cto/lint`): every edit is linted by a hook · fast checks before push · everything before merge (`coffee-red-first`, `coffee-tests-guard`, `coffee-new-deps`, `coffee-allowlist-shrinks`, `coffee-timing-budget`)
+
+**Other tools:** `npx coffee-init` writes the rules for Cursor, Windsurf, Cline, Kiro, Copilot, Codex / AGENTS.md and Gemini into the current project.
