@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "coffee-shop-cto",
+  "description": "Morgan's CTO rules for AI agents.",
+  "owner": { "name": "Morgan Cooper", "url": "https://github.com/cooper-rm" },
+  "plugins": [
+    {
+      "name": "coffee-shop-cto",
+      "description": "Always-on CTO rules: least code, instant feel, real tests, frontend and backend rules.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}
