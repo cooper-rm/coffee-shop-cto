@@ -101,4 +101,10 @@ Or for a whole repo, in its `.claude/settings.json`:
 }
 ```
 
-Structure modelled on [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT); the rules are our own.
+## Built on Ponytail
+
+Coffee Shop CTO builds upon [Ponytail](https://github.com/DietrichGebert/ponytail) by Dietrich Gebert (MIT): its
+always-on plugin structure, its review / audit / debt commands, its per-tool rule files and its benchmark method, and
+its ladder of least code, which is rule 1 here in our own words. The other nine rules, the lint checks, the planted
+violations and the benchmark tasks are ours. Ponytail's license is reproduced in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
