@@ -1,15 +1,21 @@
 # Coffee Shop CTO
 
-A Claude Code plugin that puts Morgan's CTO rules into every session and every
-sub-agent, without being asked:
+A Claude Code plugin that puts **the Coffee Shop 10** into every session and
+every sub-agent, without being asked. Ten rules in the spirit of NASA/JPL's
+Power of 10: each short, with its reason and what checks it.
 
-1. **The ladder:** the least code that works (need it? → already here? → stdlib → platform → installed dependency → one line → the minimum).
-2. **Backend: entities and relationships:** one table per thing, foreign keys, one origin per value, stable ids, archive never delete, access from the relationships, one path for every write.
-3. **Frontend: instant:** the app loads once, the frame is prefetched, saves show at once, data lives in the browser and stays in sync, frames match exactly. Frame ≤ 100 ms, save ≤ 50 ms, nothing moves.
-4. **Tests:** red first, hand-worked values, edge cases, blind tests for risky areas, never weakened.
-5. **One way, everywhere** and **rules about rules.**
+1. Least code that works (the ladder).
+2. Simple, small and scoped.
+3. Everything is bounded.
+4. Check at every edge.
+5. The data model is entities and relationships.
+6. Access and writes go one way, on the server.
+7. A click shows the next screen in ≤ 100 ms.
+8. A save shows in ≤ 50 ms and redraws only what it touched.
+9. Timed, tested, zero warnings, or not done.
+10. One way, one home.
 
-The rules are [skills/coffee-shop-cto/SKILL.md](skills/coffee-shop-cto/SKILL.md).
+The rules: [skills/coffee-shop-cto/SKILL.md](skills/coffee-shop-cto/SKILL.md).
 
 ## Commands
 

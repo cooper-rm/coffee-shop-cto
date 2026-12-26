@@ -1,9 +1,9 @@
 ---
 name: cto-review
 description: >
-  Review a diff against the Coffee Shop CTO rules: the ladder (what to delete or
-  reuse), the backend's entities and relationships, the frontend's five instant
-  tricks, tests, one way everywhere. One numbered line per finding. Use when the
+  Review a diff against the Coffee Shop 10 (least code, simple and bounded,
+  checked edges, entities and relationships, server-side access and writes,
+  100 ms clicks, 50 ms saves, timed and tested, one way). One numbered line per finding. Use when the
   user says "cto review", "review my diff", "/cto-review", or before any push.
   Read-only, lists, never fixes.
 ---
@@ -19,21 +19,22 @@ Number across the whole report so the user can say "fix 2 and 5".
 
 ## Tags
 
-- `delete:` dead code, speculative feature, unused flexibility.
-- `reuse:` duplicates something already in the repo. Name the path.
-- `native:` hand-rolled what the language, framework, browser or database ships. Name it.
-- `yagni:` abstraction with one user, config nobody sets.
-- `entity:` an entity smeared into another, a relationship not a foreign key, a value stored twice, a derived value not kept in step, delete-and-reinsert, a hard delete.
-- `access:` access decided in the browser, or a read/write/file/live path that skips the shared check.
-- `write:` a write not on the one path (validate → access → one transaction → tell what changed → after-commit), a network call in a transaction, a create not safe to run twice.
-- `instant:` a layout or page that waits on data, a separate skeleton copy, a non-optimistic save, a whole-route refresh, polling, a fetch waterfall, something that moves when data lands.
-- `test:` missing red-first test, copied expected value, weak assertion, missing edge case, mocked unit under test, weakened test.
-- `oneway:` a second pattern for one job, a pattern changed in some places only, a name that differs from screen to code.
-- `shrink:` same logic, fewer lines. Show it.
+The rule it breaks, by number and short name, then the specifics:
+
+- `1 least:` dead code, speculative feature, duplicate of something in the repo (name the path), hand-rolled what the stdlib or platform ships (name it), abstraction with one user. Show the shorter form where there is one.
+- `2 simple:` recursion or exceptions as flow, metaprogramming, a function over 60 lines, mutable module state, a barrel or a wrapper-of-a-wrapper.
+- `3 bounded:` a query, list, cache, retry, queue, upload or call with no limit; polling.
+- `4 edges:` unvalidated input, an unhandled result or promise, an invariant only in app code.
+- `5 model:` an entity smeared into another, a relationship not a foreign key, a value stored twice, a derived value that can drift, delete-and-reinsert, a hard delete, a name that differs from screen to table, money not in cents.
+- `6 server:` access decided in the browser or skipped on a path, a write off the one path, a network call in a transaction, a create not safe to send twice.
+- `7 click:` a layout or page that waits on data, a separate skeleton copy, a reload or shell rebuild, a fetch from the browser, something that moves when data lands.
+- `8 save:` a save that waits, a whole-page refresh, untagged reads, untyped live updates.
+- `9 proven:` a missing red-first test, a copied expected value, a weak assertion, a missing edge case, a weakened test, a new warning, a screen change not re-timed.
+- `10 oneway:` a second pattern for one job, a pattern changed in some places only, a grown allowlist, a rule in two homes.
 
 ## End
 
-`net: -<N> lines possible · <M> must-fix (entity, access, write, test).`
+`net: -<N> lines possible · <M> must-fix (rules 4, 5, 6, 9).`
 Nothing found: `Clean. Ship.`
 
 Correctness bugs outside these tags go to a normal review; mention them in one line at the end.
