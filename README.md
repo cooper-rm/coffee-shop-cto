@@ -17,6 +17,39 @@ Power of 10: each short, with its reason and what checks it.
 
 The rules: [skills/coffee-shop-cto/SKILL.md](skills/coffee-shop-cto/SKILL.md).
 
+## How each rule is checked
+
+Every rule names its checks in [rules.json](rules.json): lint rules in
+[lint/index.js](lint/index.js) and scripts in [checks/](checks/). The checks are
+tested too, so none can quietly stop working:
+
+- **Planted violations:** each file in [fixtures/violations](fixtures/violations) breaks exactly one rule and must trip exactly that check; each file in [fixtures/clean](fixtures/clean) must trip nothing.
+- **Scripts** are tested in throwaway git repos: each fails on its violation and passes on the clean case.
+- **The map itself is tested:** rules 1–10 each name a check, every check has a planted violation and is switched on, and nothing is on without being listed.
+- Weaken, switch off or break any check and `npm test` goes red.
+
+They run at three points: **every edit** (a hook lints the file an agent just
+edited and hands failures straight back, in projects that use the lint rules),
+**before push** (fast checks), and **before merge** (everything, including
+timing, red-first and the tests guard). What code can't judge (the `judgment`
+field per rule) is left to `/cto-review`, which names any missing check it finds.
+
+### Use the checks in a project
+
+```js
+// eslint.config.mjs
+import coffee from "coffee-shop-cto/lint";
+export default [...coffee.configs.recommended /* then the project's own config */];
+```
+
+```
+npx coffee-new-deps origin/main
+npx coffee-tests-guard origin/main
+npx coffee-red-first origin/main "npx vitest run {file}"
+npx coffee-allowlist-shrinks origin/main path/to/allowlist
+npx coffee-timing-budget timing.json
+```
+
 ## Commands
 
 | | |

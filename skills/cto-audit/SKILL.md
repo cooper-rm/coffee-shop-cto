@@ -10,6 +10,19 @@ description: >
 
 cto-review, repo-wide. Same tags. Rank findings by size of the win, biggest first.
 
+## How
+
+1. **Code first.** If the project uses the Coffee Shop lint rules, run
+   `npx eslint --max-warnings 0 --format json .` once and count failures per
+   rule number (rules.json maps each lint id to its rule). That's the
+   deterministic part of the report: `rule 3: 41 failures in 17 files`.
+2. **Judgment split up.** One agent can't read a whole repo. Split it by area
+   (feature folders, routes, schema) and give each area to a sub-agent with
+   this skill's sections, at most 2 running at once, each returning findings in
+   the tag format. Merge, de-duplicate, rank.
+3. **Check gaps.** List every judgment finding a check could have caught, as
+   the next checks to add.
+
 ## Sections
 
 1. **Delete and reuse (1, 2):** unused files and exports, duplicate helpers and components, dependencies the platform ships, functions over 60 lines.

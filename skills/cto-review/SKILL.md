@@ -9,7 +9,26 @@ description: >
 ---
 
 Review the diff (default: the branch against its base; else what the user names).
-Read the touched files around each hunk before judging.
+
+## First, the code checks (same answer every time)
+
+If the project uses the Coffee Shop lint rules (its eslint config mentions
+`coffee-shop-cto`), run these and report every failure as a finding under its
+rule number before reading anything yourself:
+
+- `npx eslint --max-warnings 0 <changed js/ts files>` (rules 2, 3, 4, 5, 6, 7, 8)
+- `npx coffee-new-deps <base>` (1) · `npx coffee-tests-guard <base>` (9)
+- `npx coffee-red-first <base> "<the project's test command for {file}>"` when test files changed (9)
+- `npx coffee-allowlist-shrinks <base> <each allowlist file>` (10)
+
+Not set up? Say so in one line, and judge those rules by reading instead.
+
+## Then, judgment (only what code can't check)
+
+Read the touched files around each hunk. The `judgment` field of each rule in
+the plugin's `rules.json` says what's left to judge: mostly rules 1, 5, 6 and 10.
+Anything you catch here that a check could have caught: say which check is
+missing (`check-gap:`), so it gets one.
 
 ## Format
 

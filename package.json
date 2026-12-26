@@ -1,0 +1,30 @@
+{
+  "name": "coffee-shop-cto",
+  "version": "0.3.0",
+  "description": "The Coffee Shop 10: always-on rules for Claude Code, plus the lint rules and scripts that check them.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./lint": "./lint/index.js",
+    "./rules.json": "./rules.json"
+  },
+  "bin": {
+    "coffee-new-deps": "checks/new-deps.mjs",
+    "coffee-timing-budget": "checks/timing-budget.mjs",
+    "coffee-red-first": "checks/red-first.mjs",
+    "coffee-tests-guard": "checks/tests-guard.mjs",
+    "coffee-allowlist-shrinks": "checks/allowlist-shrinks.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "eslint": ">=9",
+    "typescript-eslint": ">=8"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

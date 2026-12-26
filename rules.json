@@ -1,0 +1,12 @@
+{
+  "1": { "name": "Least code that works", "checks": ["script:new-deps"], "judgment": "does it need to exist; is it already in the repo" },
+  "2": { "name": "Simple, small and scoped", "checks": ["max-lines-per-function", "complexity", "max-depth", "coffee/no-recursion", "coffee/no-module-let", "coffee/no-barrel"], "judgment": "indirect recursion; clever code" },
+  "3": { "name": "Everything is bounded", "checks": ["coffee/no-polling", "coffee/query-needs-limit", "coffee/fetch-needs-timeout"], "judgment": "whether the limit is the right size" },
+  "4": { "name": "Check at every edge", "checks": ["@typescript-eslint/no-floating-promises", "@typescript-eslint/no-misused-promises", "@typescript-eslint/switch-exhaustiveness-check"], "judgment": "invariants that belong in the database" },
+  "5": { "name": "The data model is entities and relationships", "checks": ["coffee/fk-for-id-columns", "coffee/money-in-cents", "coffee/no-json-columns", "coffee/table-enables-rls", "coffee/no-hard-delete"], "judgment": "are these the right entities; is a value stored twice" },
+  "6": { "name": "Access and writes go one way, on the server", "checks": ["coffee/server-action-wrapped", "coffee/no-inline-role-check"], "judgment": "whether the access rule itself is right" },
+  "7": { "name": "A click shows the next screen in 100 ms", "checks": ["coffee/no-async-page", "coffee/no-loading-file", "script:timing-budget"], "judgment": "none" },
+  "8": { "name": "A save shows in 50 ms and redraws only what it touched", "checks": ["coffee/no-route-refresh", "script:timing-budget"], "judgment": "none" },
+  "9": { "name": "Timed, tested, zero warnings, or not done", "checks": ["script:red-first", "script:tests-guard"], "judgment": "whether the edge cases that apply are covered" },
+  "10": { "name": "One way, one home", "checks": ["script:allowlist-shrinks", "meta:every-rule-checked"], "judgment": "is this a second pattern for one job" }
+}
