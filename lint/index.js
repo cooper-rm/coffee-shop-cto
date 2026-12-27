@@ -201,37 +201,61 @@ const rules = {
   })),
 
   // 7 · A click shows the next screen in ≤ 100 ms
-  "no-async-page": rule("Pages and layouts wait on nothing.", (ctx) => ({
-    Program(node) {
-      if (!/^(page|layout)\.[jt]sx?$/.test(base(ctx))) return;
-      const asyncFns = new Map();
-      for (const s of node.body) {
-        if (s.type === "FunctionDeclaration" && s.async) asyncFns.set(s.id.name, s);
-        if (s.type === "VariableDeclaration") for (const v of s.declarations) if (v.init?.async) asyncFns.set(v.id.name, v);
-      }
-      const d = node.body.find((s) => s.type === "ExportDefaultDeclaration")?.declaration;
-      if (d && (d.async || (d.type === "Identifier" && asyncFns.has(d.name))))
-        report(ctx, d, `async ${base(ctx)} (rule 7): the frame waits on nothing; await inside a <Suspense> section.`);
-    },
-  })),
-  "no-loading-file": rule("No hand-written loading screens.", (ctx) => ({
-    Program(node) {
-      if (/^loading\.[jt]sx?$/.test(base(ctx))) report(ctx, node, "loading file (rule 7): the loading screen is the page itself with no data.");
-    },
-  })),
+  "no-async-page": rule("Pages and layouts wait only on the address and who is looking.", (ctx) => {
+    if (!/^(page|layout)\.[jt]sx?$/.test(base(ctx))) return {};
+    const allow = new Set(["params", "searchParams", ...(ctx.options[0]?.allow ?? [])]);
+    const awaited = (n) => (n.type === "Identifier" ? n.name : n.type === "MemberExpression" ? n.property.name : n.type === "CallExpression" ? awaited(n.callee) : null);
+    // Promise.all([a, b]) waits on a and b.
+    const waits = (n) => (n.type === "CallExpression" && awaited(n) === "all" && n.arguments[0]?.type === "ArrayExpression" ? n.arguments[0].elements : [n]);
+    // The function an await sits in is the page itself, not one of its streamed sections.
+    const inPage = (n) => {
+      let fn = n.parent;
+      while (fn && !/Function/.test(fn.type)) fn = fn.parent;
+      if (!fn) return true;
+      if (fn.parent.type === "ExportDefaultDeclaration") return true;
+      const name = fn.type === "FunctionDeclaration" ? fn.id.name : fn.parent.type === "VariableDeclarator" ? fn.parent.id.name : null;
+      return ctx.sourceCode.ast.body.some((s) => s.type === "ExportDefaultDeclaration" && s.declaration.type === "Identifier" && s.declaration.name === name);
+    };
+    return {
+      AwaitExpression(node) {
+        if (!inPage(node)) return;
+        for (const w of waits(node.argument)) if (w && !allow.has(awaited(w)))
+          report(ctx, w, `${base(ctx)} waits on ${ctx.sourceCode.getText(w).slice(0, 40)} (rule 7): await data inside a <Suspense> section.`);
+      },
+    };
+  }, [{ type: "object", properties: { allow: { type: "array", items: { type: "string" } } }, additionalProperties: false }]),
+  "no-loading-file": rule("A loading file draws the page's own frame, never a separate skeleton.", (ctx) => {
+    if (!/^loading\.[jt]sx?$/.test(base(ctx))) return {};
+    const own = new Set(); // what it imports or passes on
+    let drawn = false;
+    const skeleton = (name) => /skeleton|spinner/i.test(name);
+    const bad = (node) => report(ctx, node, "loading file (rule 7): draw the page's own frame with no data, not a separate skeleton.");
+    return {
+      ImportDeclaration(node) { for (const s of node.specifiers) own.add(s.local.name); },
+      ExportNamedDeclaration(node) { if (node.source && node.specifiers.some((s) => s.exported.name === "default" && !skeleton(s.local.name))) drawn = true; },
+      ExportDefaultDeclaration(node) { if (node.declaration.type === "Identifier" && own.has(node.declaration.name) && !skeleton(node.declaration.name)) drawn = true; },
+      JSXOpeningElement(node) {
+        const name = node.name.type === "JSXIdentifier" ? node.name.name : "";
+        if (skeleton(name)) bad(node);
+        else if (own.has(name)) drawn = true;
+      },
+      "Program:exit"(node) { if (!drawn) bad(node); },
+    };
+  }),
 
   // 8 · A save shows in ≤ 50 ms and redraws only what it touched
+  // { paths: true }: a project whose reads aren't tagged yet may still name the page's path. Take it off once they are.
   "no-route-refresh": rule("Saves expire their tags, never refresh the page.", (ctx) => ({
     CallExpression(node) {
       const c = node.callee;
-      if (c.type === "Identifier" && c.name === "revalidatePath") return report(ctx, node, "revalidatePath (rule 8): expire the save's tags with updateTag.");
+      if (c.type === "Identifier" && c.name === "revalidatePath" && !ctx.options[0]?.paths) return report(ctx, node, "revalidatePath (rule 8): expire the save's tags with updateTag.");
       if (c.type === "MemberExpression" && c.property.name === "refresh") {
         const o = c.object;
         if ((o.type === "Identifier" && o.name === "router") || (o.type === "CallExpression" && o.callee.name === "useRouter"))
           report(ctx, node, "router.refresh() (rule 8): redraw only what the save touched.");
       }
     },
-  })),
+  }), [{ type: "object", properties: { paths: { type: "boolean" } }, additionalProperties: false }]),
 };
 
 const plugin = { meta: { name: "coffee-shop-cto" }, rules };
