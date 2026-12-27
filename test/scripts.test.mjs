@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import * as newDeps from "../checks/new-deps.mjs";
+import * as dupes from "../checks/dupes.mjs";
 import * as timing from "../checks/timing-budget.mjs";
 import * as redFirst from "../checks/red-first.mjs";
 import * as testsGuard from "../checks/tests-guard.mjs";
@@ -37,6 +38,40 @@ test("script:new-deps passes once the dependency is approved, and on unchanged o
   r.write("package.json", pkg({ react: "1", "left-pad": "1" }));
   r.write(".coffee/approved-deps.txt", "left-pad\n");
   assert.deepEqual(newDeps.check({ cwd: r.dir, base: "main" }), []);
+});
+
+// Twelve distinct lines; `name` and the first line differ per use.
+const priced = (name, rate = "rate") => `export function ${name}(lines, ${rate}, taxed) {
+  const kept = lines.filter((line) => !line.archived && line.amountCents !== 0);
+  const subtotal = kept.reduce((sum, line) => sum + line.amountCents * line.quantity, 0);
+  const markup = Math.round((subtotal * ${rate}) / 10000);
+  const taxable = kept.filter((line) => line.taxable).reduce((sum, line) => sum + line.amountCents, 0);
+  const tax = taxed ? Math.round((taxable * 825) / 10000) : 0;
+  const discount = kept.length > 10 ? Math.round(subtotal / 100) : 0;
+  const total = subtotal + markup + tax - discount;
+  if (total < 0) throw new Error("A total can't be negative");
+  return { subtotal, markup, tax, discount, total, count: kept.length };
+}
+`;
+
+test("script:dupes fails on code copied from an unchanged file, naming both places", (t) => {
+  const r = repo(t, { "src/bid.ts": priced("bidTotal") });
+  r.write("src/invoice.ts", `export const VERSION = 1;\n${priced("bidTotal")}`);
+  const found = dupes.check({ cwd: r.dir, base: "main", dir: "src" });
+  assert.equal(found.length, 1);
+  assert.match(found[0], /src\/invoice\.ts:2-\d+ copies src\/bid\.ts:1-\d+|src\/bid\.ts:1-\d+ copies src\/invoice\.ts:2-\d+/);
+});
+test("script:dupes fails on the same function with other names", (t) => {
+  const r = repo(t, { "src/bid.ts": priced("bidTotal") });
+  r.write("src/invoice.ts", priced("invoiceTotal", "percent").replaceAll("subtotal", "sum0").replaceAll("kept", "live").replaceAll("markup", "fee"));
+  assert.equal(dupes.check({ cwd: r.dir, base: "main", dir: "src" }).length, 1);
+});
+test("script:dupes passes on copies that were already there, on copies in tests, and on unlike code", (t) => {
+  const r = repo(t, { "src/a.ts": priced("one"), "src/b.ts": priced("one") });
+  assert.deepEqual(dupes.check({ cwd: r.dir, base: "main", dir: "src" }), []);
+  r.write("src/a.test.ts", priced("one"));
+  r.write("src/c.ts", "export const greet = (name) => `Hello, ${name}`;\n");
+  assert.deepEqual(dupes.check({ cwd: r.dir, base: "main", dir: "src" }), []);
 });
 
 test("script:timing-budget fails at 101 ms, any shift, a 51 ms save, a frame that never showed, and nothing timed", () => {

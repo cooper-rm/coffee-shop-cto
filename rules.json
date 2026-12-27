@@ -1,5 +1,5 @@
 {
-  "1": { "name": "Least code that works", "checks": ["script:new-deps"], "judgment": "does it need to exist; is it already in the repo" },
+  "1": { "name": "Least code that works", "checks": ["script:new-deps", "script:dupes"], "judgment": "does it need to exist; is it already in the repo" },
   "2": { "name": "Simple, small and scoped", "checks": ["max-lines-per-function", "complexity", "max-depth", "coffee/no-recursion", "coffee/no-module-let", "coffee/no-barrel"], "judgment": "indirect recursion; clever code" },
   "3": { "name": "Everything is bounded", "checks": ["coffee/no-polling", "coffee/query-needs-limit", "coffee/fetch-needs-timeout"], "judgment": "whether the limit is the right size" },
   "4": { "name": "Check at every edge", "checks": ["@typescript-eslint/no-floating-promises", "@typescript-eslint/no-misused-promises", "@typescript-eslint/switch-exhaustiveness-check"], "judgment": "invariants that belong in the database" },

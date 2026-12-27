@@ -17,11 +17,22 @@ If the project uses the Coffee Shop lint rules (its eslint config mentions
 rule number before reading anything yourself:
 
 - `npx eslint --max-warnings 0 <changed js/ts files>` (rules 2, 3, 4, 5, 6, 7, 8)
+- `npx coffee-dupes <base> <source folder>` (1, 10): copied code and rebuilt functions, new ones only
 - `npx coffee-new-deps <base>` (1) · `npx coffee-tests-guard <base>` (9)
 - `npx coffee-red-first <base> "<the project's test command for {file}>"` when test files changed (9)
 - `npx coffee-allowlist-shrinks <base> <each allowlist file>` (10)
 
 Not set up? Say so in one line, and judge those rules by reading instead.
+
+## Then, look for what's built twice (rules 1, 10)
+
+A copy check misses the same job written differently. For each component, hook,
+helper, query or store the diff adds: say its job in a few words, then search
+the repo for something that already does it: by the job's words and their
+synonyms, by the platform or library call it wraps, and in the shared folders
+the project map names. Report each match as `10 oneway:` with both paths and
+which one to keep, and end this part with `searched <n> new, <m> already existed`,
+so a skipped search shows.
 
 ## Then, judgment (only what code can't check)
 

@@ -15,6 +15,6 @@ Print this card, nothing else:
 **Commands**
 `/cto-start` pull, read the handoff, check claims · `/cto-spec` entities and acceptance before code · `/cto-tests` blind tests from the spec · `/cto-ship` push, PR and handoff true · `/cto-merge` the merge gate · `/cto-review` the diff against the 10 (code checks first) · `/cto-audit` the whole repo, ranked · `/cto-debt` every `cto:` corner cut · `/cto-rules` contradictions and stale rules · `/cto-help` this card
 
-**Checks** (in projects using `coffee-shop-cto/lint`): every edit is linted by a hook · fast checks before push · everything before merge (`coffee-red-first`, `coffee-tests-guard`, `coffee-new-deps`, `coffee-allowlist-shrinks`, `coffee-timing-budget`)
+**Checks** (in projects using `coffee-shop-cto/lint`): every edit is linted by a hook · fast checks before push · everything before merge (`coffee-red-first`, `coffee-tests-guard`, `coffee-new-deps`, `coffee-dupes`, `coffee-allowlist-shrinks`, `coffee-timing-budget`)
 
 **Other tools:** `npx coffee-init` writes the rules for Cursor, Windsurf, Cline, Kiro, Copilot, Codex / AGENTS.md and Gemini into the current project.
