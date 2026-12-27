@@ -82,7 +82,8 @@ fetched before the click. Layouts and pages wait only on what the frame needs
 (who is looking, what they may see); data streams into its sections in that
 one request, each on its own, its queries started together, never one after
 another. Sections don't fetch from the browser. The loading screen is the
-real screen with no data, never a separate skeleton copy. Nothing moves when
+real screen with no data (a loading file draws that same frame), never a
+separate skeleton copy. Nothing moves when
 data lands. *Why:* waiting and jumping are the glitch people feel. *Check:*
 an instant test per route at phone, tablet and desktop widths; layout shift 0.
 
@@ -90,7 +91,8 @@ an instant test per route at phone, tablet and desktop widths; layout shift 0.
 Saves are optimistic: the change appears at once with a browser-made id and
 rolls back with one line if refused. Only money, outside sends and the
 irreversible ask first. Reads are cached and tagged by what they're about; a
-save expires exactly its tags, never refreshes the whole page. Live changes
+save expires exactly its tags (its page's path, until those reads are
+tagged), and the browser never refreshes the whole page. Live changes
 arrive typed (which record changed) and only screens showing it update.
 *Why:* a save you wait for feels broken even when it works. *Check:* a test
 per save; lint bans whole-page refreshes.

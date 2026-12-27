@@ -42,6 +42,10 @@ import coffee from "coffee-shop-cto/lint";
 export default [...coffee.configs.recommended /* then the project's own config */];
 ```
 
+Two rules take a project's own settings: `"coffee/no-async-page": ["error", { allow: ["getViewer"] }]`
+names the access calls a page may wait on (the address is always allowed), and
+`"coffee/no-route-refresh": ["error", { paths: true }]` allows `revalidatePath` until the reads are tagged.
+
 ```
 npx coffee-new-deps origin/main
 npx coffee-dupes origin/main src   # new copy-paste, before every push

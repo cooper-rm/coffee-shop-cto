@@ -1,4 +1,6 @@
 // expect: coffee/no-async-page
-export default async function Page(): Promise<null> {
-  return null;
+declare function listBids(id: string): Promise<string[]>;
+export default async function Page({ params }: { params: Promise<{ id: string }> }): Promise<string> {
+  const { id } = await params;
+  return (await listBids(id)).join();
 }

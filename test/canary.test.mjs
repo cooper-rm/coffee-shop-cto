@@ -62,3 +62,16 @@ test("meta:every-rule-checked: rules 1–10 each name a check, and every check i
   for (const id of enabled) assert.ok(listed.has(id), `${id} is on but not listed under any rule`);
   for (const name of Object.keys(plugin.rules)) assert.ok(enabled.includes(`coffee/${name}`), `coffee/${name} exists but is off`);
 });
+
+test("a project's settings loosen only what they name: awaited access calls, and paths until reads are tagged", async () => {
+  const lint = async (rule, options, file, code) => {
+    const one = new ESLint({ cwd: root, overrideConfigFile: true, overrideConfig: [{ files: ["**/*.js"], plugins: { coffee: plugin }, rules: { [rule]: ["error", options] } }] });
+    return (await one.lintText(code, { filePath: path.join(root, file) }))[0].messages.map((m) => m.line);
+  };
+  const page = "export default async function Page() {\n  await getViewer();\n  await listBids();\n}";
+  assert.deepEqual(await lint("coffee/no-async-page", {}, "page.js", page), [2, 3]);
+  assert.deepEqual(await lint("coffee/no-async-page", { allow: ["getViewer"] }, "page.js", page), [3]);
+  const save = "revalidatePath('/bids');\nrouter.refresh();";
+  assert.deepEqual(await lint("coffee/no-route-refresh", {}, "save.js", save), [1, 2]);
+  assert.deepEqual(await lint("coffee/no-route-refresh", { paths: true }, "save.js", save), [2]);
+});
