@@ -1,6 +1,6 @@
 {
   "name": "coffee-shop-cto",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Morgan's CTO in every session: the ladder (least code that works), instant feel, real tests, one way to do each thing, frontend and backend rules. Always on, no command needed.",
   "author": { "name": "Morgan Cooper", "url": "https://github.com/cooper-rm" },
   "hooks": "./hooks/hooks.json"

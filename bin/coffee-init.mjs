@@ -5,7 +5,7 @@
 // Run again to update. Usage: npx coffee-init [--only cursor,windsurf,...]
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../checks/git.mjs";
 import { END, HOSTS, START, body, render } from "../scripts/hosts.mjs";
 
 export function init(dir, only) {
@@ -26,7 +26,7 @@ export function init(dir, only) {
   return written;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   const i = process.argv.indexOf("--only");
   const only = i > 0 ? process.argv[i + 1].toLowerCase().split(",") : null;
   for (const f of init(process.cwd(), only)) console.log(`✔ ${f}`);
