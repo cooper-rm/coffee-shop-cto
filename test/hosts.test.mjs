@@ -54,3 +54,17 @@ test("Claude Code and Codex manifests carry the same version as package.json", (
   assert.equal(v(".claude-plugin/plugin.json"), v("package.json"));
   assert.equal(v(".codex-plugin/plugin.json"), v("package.json"));
 });
+
+test("every command is on the help card and in the README, and the core carries the map and how we ship", async () => {
+  const { readdirSync } = await import("node:fs");
+  const card = readFileSync(path.join(ROOT, "skills/cto-help/SKILL.md"), "utf8");
+  const readme = readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const commands = readdirSync(path.join(ROOT, "skills")).filter((d) => d.startsWith("cto-"));
+  assert.ok(commands.length >= 10, `only ${commands.length} commands found`);
+  for (const c of commands) {
+    assert.ok(card.includes("`/" + c + "`"), `help card missing /${c}`);
+    assert.ok(readme.includes("| `/" + c + "` |"), `README missing /${c}`);
+  }
+  const core = readFileSync(path.join(ROOT, "skills/coffee-shop-cto/SKILL.md"), "utf8");
+  for (const s of ["**The project map.**", "**How we ship.**"]) assert.ok(core.includes(s), `core missing ${s}`);
+});

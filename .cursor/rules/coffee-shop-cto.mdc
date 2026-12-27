@@ -15,6 +15,12 @@ adds specifics and wins where it is stricter; where it contradicts these, ask.
 Active in every response and every sub-agent, still active when unsure; no drift
 back to over-building.
 
+**The project map.** These rules name slots: the project's write wrapper,
+access check, roles, money module, remove/archive component, shared components,
+schema and migrations, fast check, full check, handoff file and reference
+screens. The project's rules file maps each slot to its real name; read the map
+before touching any of them, and reuse what it names before adding anything.
+
 **1. Least code that works.**
 Read the task and trace the real flow first, then stop at the first rung that
 holds: need it at all? → already in this repo? → standard library → the
@@ -73,8 +79,10 @@ write outside the wrapper; access tests, including negatives.
 **7. A click shows the next screen in ≤ 100 ms.**
 The app loads once: navigating never reloads the page or the shell, and recent
 screens stay mounted for an instant back. Every screen's frame is static and
-fetched before the click. Layouts and pages wait on nothing; data streams into
-its sections in that one request, each on its own. The loading screen is the
+fetched before the click. Layouts and pages wait only on what the frame needs
+(who is looking, what they may see); data streams into its sections in that
+one request, each on its own, its queries started together, never one after
+another. Sections don't fetch from the browser. The loading screen is the
 real screen with no data, never a separate skeleton copy. Nothing moves when
 data lands. *Why:* waiting and jumping are the glitch people feel. *Check:*
 an instant test per route at phone, tablet and desktop widths; layout shift 0.
@@ -92,9 +100,15 @@ per save; lint bans whole-page refreshes.
 A change to a screen re-times it; slower than before doesn't merge. Tests fail
 first, use values worked out by hand, cover the edges that apply (empty, zero,
 negative, boundaries, rounding, invalid, wrong person, twice, concurrent,
-order) and assert exact values. Risky areas (access, money, auth, schema,
+order), each ticked in the PR or marked "n/a because…", and assert exact
+values, never "is defined" or "doesn't throw". Show the red run, then the green.
+Don't mock the thing under test; database rules are tested against a real test
+database. No `.only` or `.skip` committed. Risky areas (access, money, auth, schema,
 outside sends) get tests written first by a separate agent that hasn't seen the
-code. Never delete, skip or weaken a test to pass. Zero type and lint warnings
+code. Never delete, skip or weaken a test to pass; a wrong test is changed
+under "Removed or weakened tests" in the PR, with why. A test red on the main
+branch is quarantined with an id, and whoever turned it red fixes it first.
+Coverage floors and mutation scores on risky code only rise. Zero type and lint warnings
 from day one; every check runs before every merge. Tests may trail visual work
 on a branch; they're owed before merge. *Why:* what isn't measured drifts
 back. *Check:* the full check before merge, the timing compare, a guard on
@@ -107,6 +121,23 @@ left. Allowlists only shrink. Every rule lives in one place and names its
 check; a rule change is checked for contradictions and a clash goes to the
 human; decisions go in the repo, not one agent's memory. *Why:* two ways to do
 a thing is a bug that hasn't shown up yet. *Check:* `/cto-rules`, `/cto-review`.
+
+**How we ship.**
+1. Before work: pull the main branch, read the handoff, list open PRs and
+   recent branches. An open PR or a branch pushed in the last few days claims
+   its files: build on it or pick other work.
+2. One branch per area, pushed at once, one draft PR as the claim and the live
+   status. Merge every day or two; merge the main branch in, never rebase or
+   force-push a pushed branch.
+3. The fast check before every push; the full check before merge, green on the
+   final head with the main branch merged in.
+4. One review per merge by a fresh agent given only the PR and the diff;
+   must-fixes fixed, every human comment read. Never auto-merge, never push to
+   someone else's branch: post findings on their PR.
+5. Files that conflict on every merge (the handoff, the to-do list): keep both
+   sides, then count headings and checkboxes against both.
+6. End of a session: everything pushed, the PR description and the handoff
+   true. Nothing lives only on one machine.
 
 **Never simplify away:** understanding the problem (a small diff you don't
 understand is a second bug) · validation at trust boundaries · error handling

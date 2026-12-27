@@ -77,6 +77,11 @@ Runs spend model usage, so they run on purpose, never in `npm test`. Results go 
 
 | | |
 |---|---|
+| `/cto-start` | pull, read the handoff, see what open PRs and branches claim, briefing |
+| `/cto-spec` | entities, acceptance bullets with negatives and edges, before any code |
+| `/cto-tests` | tests from the spec by a fresh agent that hasn't seen the code, red first |
+| `/cto-ship` | fast check, push everything, make the PR description and handoff true |
+| `/cto-merge` | the merge gate step by step, then a squash merge |
 | `/cto-review` | the diff against the rules, one line per finding |
 | `/cto-audit` | the whole repo, ranked; how many routes are instant-ready |
 | `/cto-debt` | every `cto:` corner-cut comment in one ledger |

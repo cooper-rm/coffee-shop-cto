@@ -13,7 +13,7 @@ Print this card, nothing else:
 1 Least code that works · 2 Simple, small, scoped · 3 Everything bounded · 4 Check at every edge · 5 Entities and relationships · 6 Access and writes one way, on the server · 7 Click ≤ 100 ms · 8 Save ≤ 50 ms, redraw only what changed · 9 Timed, tested, zero warnings · 10 One way, one home
 
 **Commands**
-`/cto-review` the diff against the 10 (code checks first) · `/cto-audit` the whole repo, ranked · `/cto-debt` every `cto:` corner cut · `/cto-rules` contradictions and stale rules · `/cto-help` this card
+`/cto-start` pull, read the handoff, check claims · `/cto-spec` entities and acceptance before code · `/cto-tests` blind tests from the spec · `/cto-ship` push, PR and handoff true · `/cto-merge` the merge gate · `/cto-review` the diff against the 10 (code checks first) · `/cto-audit` the whole repo, ranked · `/cto-debt` every `cto:` corner cut · `/cto-rules` contradictions and stale rules · `/cto-help` this card
 
 **Checks** (in projects using `coffee-shop-cto/lint`): every edit is linted by a hook · fast checks before push · everything before merge (`coffee-red-first`, `coffee-tests-guard`, `coffee-new-deps`, `coffee-allowlist-shrinks`, `coffee-timing-budget`)
 
