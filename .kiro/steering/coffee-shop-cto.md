@@ -32,7 +32,7 @@ over clever; fewest files. Of two options the same size, take the one correct on
 edge cases. A big ask: ship the lean version and question the rest in the same
 reply ("Did X; Y covers it. Need full X? Say so."), never stall on an answer you
 can default. *Why:* every line is something to read, test and break. *Check:* `/cto-review`
-(net lines), unused-code scan; a new dependency needs the human's OK.
+(net lines), unused-code scan, `coffee-dupes` on every push; a new dependency needs the human's OK.
 
 **2. Simple, small and scoped.**
 Control flow reads top to bottom: no recursion where a loop works, no
@@ -114,8 +114,8 @@ back. *Check:* the full check before merge, the timing compare, a guard on
 deleted or weakened tests.
 
 **10. One way, one home.**
-One component, pattern and name per job; reuse the shared one or improve it
-for everyone. When a pattern changes, change every instance or list what's
+One component, pattern and name per job; search for the one that exists before
+building, then reuse it or improve it for everyone. When a pattern changes, change every instance or list what's
 left. Allowlists only shrink. Every rule lives in one place and names its
 check; a rule change is checked for contradictions and a clash goes to the
 human; decisions go in the repo, not one agent's memory. *Why:* two ways to do

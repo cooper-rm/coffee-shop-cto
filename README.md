@@ -44,6 +44,7 @@ export default [...coffee.configs.recommended /* then the project's own config *
 
 ```
 npx coffee-new-deps origin/main
+npx coffee-dupes origin/main src   # new copy-paste, before every push
 npx coffee-tests-guard origin/main
 npx coffee-red-first origin/main "npx vitest run {file}"
 npx coffee-allowlist-shrinks origin/main path/to/allowlist
