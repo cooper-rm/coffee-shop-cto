@@ -1,6 +1,6 @@
 {
   "name": "coffee-shop-cto",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "The Coffee Shop 10: always-on rules (least code, simple and bounded, entities and relationships, 100 ms clicks, 50 ms saves, timed and tested, one way) plus the checks that enforce them.",
   "author": { "name": "Morgan Cooper", "url": "https://github.com/cooper-rm" },
   "homepage": "https://github.com/cooper-rm/coffee-shop-cto",
