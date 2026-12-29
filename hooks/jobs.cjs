@@ -43,7 +43,9 @@ async function agents(event, max) {
   const session = String(event.session_id);
   switch (event.hook_event_name) {
     case "PreToolUse": {
-      const working = AGENT.has(event.tool_name) ? askFor(session, max) : null;
+      // The built-in page reader: a plugin is told neither its start nor its end.
+      const counts = AGENT.has(event.tool_name) && event.tool_input?.subagent_type !== "web-fetch";
+      const working = counts ? askFor(session, max, event.transcript_path) : null;
       return working && `${working} ${working === 1 ? "agent is" : "agents are"} working, the most this project allows ("maxAgents": ${max} in package.json). Start this one when one ends, or do it yourself.`;
     }
     case "SubagentStart": return started(session, event.agent_id), null;

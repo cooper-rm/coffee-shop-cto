@@ -1,7 +1,7 @@
 // The agent cap: off unless the project sets it, how many are counted, and that a count never stays stuck.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -86,6 +86,40 @@ test("agents:cap a session opened again starts from none; one only compacted kee
 test("agents:cap a broken count never blocks the work", (t) => {
   const p = project(t, { maxAgents: 1 });
   p.asks();
-  writeFileSync(path.join(p.env.COFFEE_JOBS_DIR, "agents.json"), "{nonsense");
+  for (const broken of ["{nonsense", "null", "[]", "7", '{"s1":null}', '{"s1":{"on":3}}']) {
+    writeFileSync(path.join(p.env.COFFEE_JOBS_DIR, "agents.json"), broken);
+    // Counting again at once, not off for good.
+    assert.deepEqual([p.asks(), p.asks()], [0, 2], broken);
+  }
+});
+
+test("agents:cap one killed in the middle of a long turn is let go once it has written nothing for 15 minutes", (t) => {
+  const p = project(t, { maxAgents: 2 });
+  p.asks(), p.starts("dead"), p.asks(), p.starts("busy");
+  const file = path.join(p.env.COFFEE_JOBS_DIR, "agents.json");
+  const all = JSON.parse(readFileSync(file, "utf8"));
+  const long = Date.now() - 3_600_000;
+  writeFileSync(file, JSON.stringify({ s1: { ...all.s1, on: all.s1.on.map((o) => ({ ...o, at: long })) } }));
+  const folder = path.join(p.dir, "talk", "subagents");
+  mkdirSync(folder, { recursive: true });
+  const wrote = (id, minutes) => { const f = path.join(folder, `agent-${id}.jsonl`); writeFileSync(f, ""); const at = Date.now() / 1000 - minutes * 60; utimesSync(f, at, at); };
+  const asks = () => p.tell({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {}, transcript_path: path.join(p.dir, "talk.jsonl") }).status;
+  wrote("dead", 14), wrote("busy", 1);
+  assert.equal(asks(), 2);
+  wrote("dead", 16);
+  assert.deepEqual([asks(), asks()], [0, 2]);
+});
+
+test("agents:cap the built-in page reader, whose start and end a plugin is never told, takes no place", (t) => {
+  const p = project(t, { maxAgents: 1 });
+  const reads = () => p.tell({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "web-fetch" } }).status;
+  assert.deepEqual([reads(), reads(), p.asks(), reads()], [0, 0, 0, 0]);
+});
+
+test("agents:cap a lock held by someone else lets the agent through within the hook's 5 seconds", (t) => {
+  const p = project(t, { maxAgents: 1 });
+  mkdirSync(path.join(p.env.COFFEE_JOBS_DIR, "turn"), { recursive: true });
+  const from = Date.now();
   assert.equal(p.asks(), 0);
+  assert.ok(Date.now() - from < 4000);
 });

@@ -83,7 +83,8 @@ session and before the agent stops.
 
 **A cap on agents, off unless you set it.** `"coffeeShop": { "maxAgents": 2 }` lets a Claude Code session have two agents
 working at once; a third is refused until one ends. Leave it out, or 0, for no limit. It counts the agents of one session,
-the ones agents start included; those a workflow starts are counted but not refused.
+the ones agents start included; those a workflow starts are counted but not refused, and the built-in page reader
+(`web-fetch`) isn't counted. One that died without a word gives its place back when the turn ends, or after 15 quiet minutes.
 
 ## Other tools
 

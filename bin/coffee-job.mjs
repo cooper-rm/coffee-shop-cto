@@ -26,6 +26,10 @@ const LOOK_EVERY = 10;
 const KEEP = 100;
 const MIN = 60_000;
 const GRACE_MS = 30_000;
+/** A small job makes way before the big one beside it is stopped for the same lack of memory. */
+const SMALL_GRACE_MS = 5000;
+/** A hook has 5 seconds. */
+export const HOOK_WAIT_MS = 2000;
 const LONGEST_WAIT_MS = 6 * 60 * MIN;
 /** A small job: this much memory and time at most. */
 const SMALL_GB = 3;
@@ -59,12 +63,12 @@ export const history = () => { try { return readFileSync(HISTORY, "utf8").trim()
 export const within = (cwd, folder) => cwd === folder || !!cwd?.startsWith(folder + path.sep);
 /** What failed in this folder, or in one under it, and nobody has been told about yet. */
 export const unseen = (cwd) => history().filter((j) => j.why && !j.seen && within(j.cwd, cwd));
-export const markSeen = (cwd) => behindDoor(() => writeFileSync(HISTORY, history().map((j) => JSON.stringify(within(j.cwd, cwd) ? { ...j, seen: true } : j)).join("\n") + "\n"));
+export const markSeen = (cwd) => behindDoor(() => writeFileSync(HISTORY, history().map((j) => JSON.stringify(within(j.cwd, cwd) ? { ...j, seen: true } : j)).join("\n") + "\n"), HOOK_WAIT_MS);
 
-/** Why a job must stop now, or null. Low memory has to last three looks: a build's peak is not a fault. A small job makes way at the first. */
-export function verdict({ ranMs, ceilingMs, silentMs, cpu, lowLooks, diskGb, small = false, gb = 0 }) {
+/** Why a job must stop now, or null. Low memory has to last three looks: a build's peak is not a fault. A small job beside a big one makes way at the first. */
+export function verdict({ ranMs, ceilingMs, silentMs, cpu, lowLooks, diskGb, small = false, beside = false, gb = 0 }) {
   if (ranMs >= ceilingMs) return `over its ${Math.round(ceilingMs / MIN)} minutes`;
-  if (small && lowLooks >= 1) return "memory ran low, and a small job goes first";
+  if (small && beside && lowLooks >= 1) return "memory ran low, and a small job goes first";
   if (small && gb > SMALL_GB) return `over ${SMALL_GB} GB of memory, so not a small job: run it without --small`;
   if (lowLooks >= 3) return "the machine ran out of memory";
   if (diskGb < 3) return "under 3 GB of disk left";
@@ -105,10 +109,10 @@ function family(pid) {
 }
 const signal = (pids, name) => { for (const p of pids) try { process.kill(p, name); } catch { /* gone already */ } };
 /** Asks nicely, then not, only what the job itself started. */
-async function stop(pid) {
+async function stop(pid, graceMs = GRACE_MS) {
   const { pids } = family(pid);
   signal(pids, "SIGINT");
-  for (let waited = 0; waited < GRACE_MS && pids.some(alive); waited += 200) await sleep(200);
+  for (let waited = 0; waited < graceMs && pids.some(alive); waited += 200) await sleep(200);
   signal(pids, "SIGKILL");
 }
 
@@ -132,11 +136,11 @@ async function guard(job) {
     const disk = statfsSync(DIR);
     const why = verdict({
       // From this look's own time: asleep halfway through a look is counted at the next.
-      ranMs: now - job.startedAt - slept, ceilingMs: job.minutes * MIN, silentMs: now - Math.max(woke, statSync(job.log).mtimeMs),
-      ...family(job.pid), small: job.small, lowLooks, diskGb: (disk.bavail * disk.bsize) / 1e9,
+      ranMs: now - job.startedAt - slept, ceilingMs: job.minutes * MIN, silentMs: now - Math.max(woke, statSync(job.log, { throwIfNoEntry: false })?.mtimeMs ?? now),
+      ...family(job.pid), small: job.small, beside: !!job.small && !!current(), lowLooks, diskGb: (disk.bavail * disk.bsize) / 1e9,
     });
     if (why) {
-      await stop(job.pid);
+      await stop(job.pid, job.small ? SMALL_GRACE_MS : GRACE_MS);
       return why;
     }
     for (let waited = 0; waited < TICK_MS && alive(job.pid); waited += 100) await sleep(100);
@@ -146,38 +150,53 @@ async function guard(job) {
 
 /** Two jobs can end at once, nine agents can be asked for at once: whoever changes a shared note does it behind a folder only one can make. */
 const door = path.join(DIR, "turn");
+const doorNow = (at = door) => { const d = statSync(at, { throwIfNoEntry: false }); return d && { id: `${d.ino} ${d.mtimeMs}`, age: Math.abs(Date.now() - d.mtimeMs) }; };
+/** Held for milliseconds: 10 s old, or dated ahead (the clock was set back), its holder has died. */
+const LEFT_MS = 10_000;
+/** The door's own mark when it is ours now, or null. */
 function enter() {
   try {
     mkdirSync(door);
-    return true;
+    return doorNow()?.id ?? null;
   } catch (e) {
     if (e.code !== "EEXIST") throw e;
-    // Held for milliseconds; after 10 s whoever held it has died.
-    if (Date.now() - (statSync(door, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 10_000) rmSync(door, { recursive: true, force: true });
-    return false;
   }
+  const was = doorNow();
+  if (!was || was.age <= LEFT_MS) return null;
+  // Moved aside, which only one can do. Someone may have opened a new one in between: theirs goes back.
+  const aside = `${door}.${process.pid}`;
+  try {
+    renameSync(door, aside);
+    if (doorNow(aside)?.id !== was.id) renameSync(aside, door);
+  } catch { /* another took it away first */ }
+  rmSync(aside, { recursive: true, force: true });
+  return null;
 }
-const leave = () => rmSync(door, { recursive: true, force: true });
-export function behindDoor(change) {
+/** Only our own: one held too long has been given to somebody else. */
+const leave = (mark) => { if (doorNow()?.id === mark) rmSync(door, { recursive: true, force: true }); };
+/** `waitMs`: a hook has 5 seconds; after that the change is made without the door rather than not at all. */
+export function behindDoor(change, waitMs = 3 * LEFT_MS) {
   mkdirSync(DIR, { recursive: true });
-  while (!enter()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  let mark = null;
+  for (const from = Date.now(); !(mark = enter()) && Date.now() - from < waitMs;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   try {
     return change();
   } finally {
-    leave();
+    if (mark) leave(mark);
   }
 }
 
 /** Looks and takes in one go: a waiting job must never clear away a note that has become another's. */
 function tryTurn(name, small) {
   const room = small && fits(freeMemory(), os.totalmem() / 2 ** 30);
-  if (!enter()) return false;
+  const mark = enter();
+  if (!mark) return false;
   try {
     if (current(small) || (small && !room && current())) return false;
     save({ name, small });
     return true;
   } finally {
-    leave();
+    leave(mark);
   }
 }
 
@@ -202,7 +221,9 @@ function withMemory(env, small) {
 const record = (job, code, why) => behindDoor(() => {
   const kept = [...history(), { name: job.name, cwd: job.cwd, log: job.log, code, why, minutes: +((Date.now() - job.startedAt) / MIN).toFixed(1), at: new Date().toISOString() }].slice(-KEEP);
   writeFileSync(HISTORY, kept.map((j) => JSON.stringify(j)).join("\n") + "\n");
-  for (const old of readdirSync(DIR).filter((f) => f.endsWith(".log")).sort().slice(0, -KEEP)) rmSync(path.join(DIR, old), { force: true });
+  // A long job's log is the oldest of all: never one still being written.
+  const written = [noteOf(false), noteOf(true)].map((note) => path.basename(readJson(note)?.log ?? ""));
+  for (const old of readdirSync(DIR).filter((f) => f.endsWith(".log")).sort().slice(0, -KEEP)) if (!written.includes(old)) rmSync(path.join(DIR, old), { force: true });
   rmSync(noteOf(job.small), { force: true });
 });
 
@@ -213,7 +234,8 @@ const countRun = () => behindDoor(() => {
   return runs % LOOK_EVERY === 0;
 });
 
-const ranOut = (code, log) => code === 134 || /heap out of memory/.test(readFileSync(log, "utf8").slice(-20_000));
+const said = (log) => { try { return readFileSync(log, "utf8"); } catch { return "(its log is gone)"; } };
+const ranOut = (code, log) => code === 134 || /heap out of memory/.test(said(log).slice(-20_000));
 
 export async function run(name, asked, small, command) {
   const minutes = small ? Math.min(asked, SMALL_MINUTES) : asked;
@@ -235,10 +257,10 @@ export async function run(name, asked, small, command) {
   const why = stopped ?? (cancelled ? `cancelled (${cancelled})` : code === 0 ? null : ranOut(code, log) ? "ran out of memory" : `exit ${code}`);
   const look = countRun();
   record(job, code, why);
-  say(why ? `✘ ${name} FAILED: ${why}. The end of its log:\n${readFileSync(log, "utf8").trim().split("\n").slice(-15).join("\n")}` : `✔ ${name} passed in ${((Date.now() - startedAt) / MIN).toFixed(1)} min`);
+  say(why ? `✘ ${name} FAILED: ${why}. The end of its log:\n${said(log).trim().split("\n").slice(-15).join("\n")}` : `✔ ${name} passed in ${((Date.now() - startedAt) / MIN).toFixed(1)} min`);
   const now = look && (await latest());
-  const said = now && update(now);
-  if (said) say(said);
+  const moved = now && update(now);
+  if (moved) say(moved);
   return why ? code || 1 : 0;
 }
 
@@ -285,10 +307,16 @@ const USAGE = "coffee-job run <name> [--minutes N] [--small] -- <command…> | c
 if (isMain(import.meta.url)) {
   const [verb, name, ...rest] = process.argv.slice(2);
   const cut = rest.indexOf("--");
+  let minutes = 60, small = false, unknown = null;
   const options = rest.slice(0, Math.max(cut, 0));
-  const minutes = options.includes("--minutes") ? Number(options[options.indexOf("--minutes") + 1]) : 60;
+  while (options.length) {
+    const option = options.shift();
+    if (option === "--minutes") minutes = Number(options.shift());
+    else if (option === "--small") small = true;
+    else unknown ??= option;
+  }
   if (verb === "check") process.exitCode = check();
   else if (verb === "watch") process.exitCode = await watch();
-  else if (verb === "run" && name && cut >= 0 && rest[cut + 1] && minutes > 0) process.exitCode = await run(name, minutes, options.includes("--small"), rest.slice(cut + 1));
-  else { console.error(USAGE); process.exitCode = 2; }
+  else if (verb === "run" && name && cut >= 0 && rest[cut + 1] && minutes > 0 && !unknown) process.exitCode = await run(name, minutes, small, rest.slice(cut + 1));
+  else { console.error(unknown ? `coffee-job doesn't know ${unknown}. ${USAGE}` : USAGE); process.exitCode = 2; }
 }

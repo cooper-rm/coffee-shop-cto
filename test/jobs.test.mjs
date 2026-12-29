@@ -1,7 +1,7 @@
 // The watched jobs: when one is stopped (worked out by hand), what a run says and records, and what the hook refuses and tells.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -210,9 +210,12 @@ test("jobs:fits a small job starts beside a big one only when 3 GB and 15% are f
 });
 
 test("jobs:verdict a small job goes first when memory is low, and is stopped when it isn't small", () => {
-  const small = { ...fine, small: true, gb: 1 };
+  const small = { ...fine, small: true, beside: true, gb: 1 };
   assert.equal(verdict(small), null);
   assert.equal(verdict({ ...small, lowLooks: 1 }), "memory ran low, and a small job goes first");
+  // Alone there is nothing to make way for: three looks, as any job.
+  assert.equal(verdict({ ...small, beside: false, lowLooks: 2 }), null);
+  assert.equal(verdict({ ...small, beside: false, lowLooks: 3 }), "the machine ran out of memory");
   assert.equal(verdict({ ...small, gb: 3 }), null);
   assert.equal(verdict({ ...small, gb: 3.1 }), "over 3 GB of memory, so not a small job: run it without --small");
   assert.equal(verdict({ ...fine, gb: 12 }), null);
@@ -275,4 +278,48 @@ test("jobs:check and the hook see a small job that lost its watchdog", async (t)
   assert.match(f.hear({ hook_event_name: "Stop" }).stderr, /quick is running with no watchdog/);
   assert.equal(f.job("watch").status, 1);
   assert.match(kept(f)[0].why, /^its watchdog died/);
+});
+
+test("jobs:run --small alone with memory low isn't stopped at its first look", (t) => {
+  const f = folder(t);
+  Object.assign(f.env, { COFFEE_JOB_FREE: "9", COFFEE_JOB_TICK_MS: "400" });
+  assert.match(f.job("run", "quick", "--small", ...node("setTimeout(() => {}, 600)")).stdout, /✔ quick passed/);
+});
+
+test("jobs:run a hundred jobs beside a long one never clear its log away", async (t) => {
+  const { f, ended } = await besideBig(t, 90);
+  const { log } = JSON.parse(readFileSync(path.join(f.env.COFFEE_JOBS_DIR, "current.json"), "utf8"));
+  for (let i = 0; i < 101; i++) writeFileSync(path.join(f.env.COFFEE_JOBS_DIR, `9${String(i).padStart(12, "0")}-other.log`), "");
+  assert.equal(f.job("run", "quick", "--small", ...node("0")).status, 0);
+  assert.equal(existsSync(log), true);
+  // 103 in all: the oldest three are the long one, the one just ending (both kept) and the first of the others.
+  const left = readdirSync(f.env.COFFEE_JOBS_DIR).filter((n) => n.endsWith(".log"));
+  assert.equal(left.length, 102);
+  assert.equal(left.includes("9000000000000-other.log"), false);
+  assert.equal(await ended, 0);
+  assert.equal(kept(f).at(-1).why, null);
+});
+
+test("jobs:run a log somebody deleted doesn't kill the watchdog", async (t) => {
+  const { f, ended } = await besideBig(t, 90, 1500);
+  rmSync(JSON.parse(readFileSync(path.join(f.env.COFFEE_JOBS_DIR, "current.json"), "utf8")).log);
+  assert.equal(await ended, 0);
+  assert.deepEqual(kept(f), [{ name: "big", code: 0, why: null }]);
+});
+
+test("jobs:run a lock left behind, even dated in the future, holds nobody up", (t) => {
+  const f = folder(t);
+  for (const seconds of [-60, 3600]) {
+    const door = path.join(f.env.COFFEE_JOBS_DIR, "turn");
+    mkdirSync(door, { recursive: true });
+    utimesSync(door, Date.now() / 1000 + seconds, Date.now() / 1000 + seconds);
+    assert.match(f.job("run", "next", ...node("0")).stdout, /✔ next passed/);
+    assert.equal(existsSync(door), false);
+  }
+});
+
+test("jobs:run an option it doesn't know is said, not ignored", (t) => {
+  const r = folder(t).job("run", "quick", "--smal", ...node("0"));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--smal/);
 });
