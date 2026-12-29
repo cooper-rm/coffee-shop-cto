@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Heavy commands (a build, a type check, a full test run), one at a time on this machine, each watched while it runs.
 //   coffee-job run <name> [--minutes N] [--small] -- <command…>   waits its turn, keeps a log, stops it when it is
-//                                                        stuck, over time, or the machine is out of memory or disk.
+//                                                        stuck, over time, sure to be (its log says how long it still
+//                                                        needs), or the machine is out of memory or disk.
 //                                                        --small (10 minutes, 3 GB at most): beside the big one, when
 //                                                        there is memory for it
 //   coffee-job check                                     is the watchdog working, is what runs now watched, what failed
@@ -34,6 +35,8 @@ const LONGEST_WAIT_MS = 6 * 60 * MIN;
 /** A small job: this much memory and time at most. */
 const SMALL_GB = 3;
 const SMALL_MINUTES = 10;
+/** This long on course to miss its time by a quarter, and a job is stopped: first guesses are wild, and hours spent on a run that can't finish are lost. */
+const LATE_MS = 90 * TICK_MS;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const say = (words) => console.log(`coffee-job: ${words}`);
 
@@ -65,9 +68,21 @@ export const within = (cwd, folder) => cwd === folder || !!cwd?.startsWith(folde
 export const unseen = (cwd) => history().filter((j) => j.why && !j.seen && within(j.cwd, cwd));
 export const markSeen = (cwd) => behindDoor(() => writeFileSync(HISTORY, history().map((j) => JSON.stringify(within(j.cwd, cwd) ? { ...j, seen: true } : j)).join("\n") + "\n"), HOOK_WAIT_MS);
 
+const UNIT_MS = { d: 24 * 60 * MIN, h: 60 * MIN, m: MIN, s: 1000 };
+/**
+ * How long the job itself says it still needs, from the last line of its log ("remaining: ~7h 13m", "ETA: 40s"); null when
+ * that line doesn't say. cto: days, hours, minutes and seconds in letters only; add 0:10:00 when a tool we run writes it.
+ */
+export function timeLeft(log) {
+  const last = log.trimEnd().split(/[\r\n]/).at(-1);
+  const words = last.match(/\b(?:remaining|eta):?\s*[~<]?\s*((?:\d+\s*[dhms]\b\s*)+)/i)?.[1];
+  return words ? [...words.matchAll(/(\d+)\s*([dhms])/gi)].reduce((sum, [, n, unit]) => sum + n * UNIT_MS[unit.toLowerCase()], 0) : null;
+}
+
 /** Why a job must stop now, or null. Low memory has to last three looks: a build's peak is not a fault. A small job beside a big one makes way at the first. */
-export function verdict({ ranMs, ceilingMs, silentMs, cpu, lowLooks, diskGb, small = false, beside = false, gb = 0 }) {
+export function verdict({ ranMs, ceilingMs, silentMs, cpu, lowLooks, diskGb, small = false, beside = false, gb = 0, leftMs = null, lateMs = 0 }) {
   if (ranMs >= ceilingMs) return `over its ${Math.round(ceilingMs / MIN)} minutes`;
+  if (lateMs >= LATE_MS) return `too slow: ${Math.round(leftMs / MIN)} minutes to go and ${Math.round((ceilingMs - ranMs) / MIN)} left of its ${Math.round(ceilingMs / MIN)}. Make it smaller, or give it more time`;
   if (small && beside && lowLooks >= 1) return "memory ran low, and a small job goes first";
   if (small && gb > SMALL_GB) return `over ${SMALL_GB} GB of memory, so not a small job: run it without --small`;
   if (lowLooks >= 3) return "the machine ran out of memory";
@@ -124,7 +139,7 @@ const save = (job) => {
 };
 /** Looks every tick until the job ends; the reason it was stopped, or null when it ended by itself. */
 async function guard(job) {
-  let lowLooks = 0, looked = Date.now(), slept = 0, woke = 0;
+  let lateFrom = null, lowLooks = 0, looked = Date.now(), slept = 0, woke = 0;
   while (alive(job.pid)) {
     // Looks this far apart: the machine slept (a closed lid), and the job with it. That time is nobody's.
     const now = Date.now();
@@ -134,9 +149,11 @@ async function guard(job) {
     const free = freeMemory();
     lowLooks = free !== null && free < 10 ? lowLooks + 1 : 0;
     const disk = statfsSync(DIR);
+    // From this look's own time: asleep halfway through a look is counted at the next.
+    const ranMs = now - job.startedAt - slept, ceilingMs = job.minutes * MIN, leftMs = timeLeft(said(job.log).slice(-2000));
+    lateFrom = leftMs !== null && leftMs > 1.25 * (ceilingMs - ranMs) ? (lateFrom ?? ranMs) : null;
     const why = verdict({
-      // From this look's own time: asleep halfway through a look is counted at the next.
-      ranMs: now - job.startedAt - slept, ceilingMs: job.minutes * MIN, silentMs: now - Math.max(woke, statSync(job.log, { throwIfNoEntry: false })?.mtimeMs ?? now),
+      ranMs, ceilingMs, leftMs, lateMs: lateFrom === null ? 0 : ranMs - lateFrom, silentMs: now - Math.max(woke, statSync(job.log, { throwIfNoEntry: false })?.mtimeMs ?? now),
       ...family(job.pid), small: job.small, beside: !!job.small && !!current(), lowLooks, diskGb: (disk.bavail * disk.bsize) / 1e9,
     });
     if (why) {

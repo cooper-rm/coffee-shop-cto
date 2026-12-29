@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fits, verdict } from "../bin/coffee-job.mjs";
+import { fits, timeLeft, verdict } from "../bin/coffee-job.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const bin = path.join(root, "bin", "coffee-job.mjs");
@@ -27,6 +27,24 @@ test("jobs:verdict stops at each limit and not just under it", () => {
   // Quiet but working (a type check says nothing until it ends) gets 15 minutes.
   assert.equal(verdict({ ...fine, silentMs: 15 * MIN - 1, cpu: 2 }), null);
   assert.equal(verdict({ ...fine, silentMs: 15 * MIN, cpu: 100 }), "stuck: 15 minutes with no output");
+});
+
+test("jobs:timeLeft reads the time a job's last line says it needs, and nothing else", () => {
+  assert.equal(timeLeft("Mutation testing 35% (elapsed: ~4h 2m, remaining: ~7h 13m) 2320/2894 tested (147 survived, 89 timed out)\n"), 433 * MIN);
+  assert.equal(timeLeft("remaining: ~2h 0m)\nremaining: ~50s)\n\n"), 50_000);
+  assert.equal(timeLeft("elapsed: 1m, remaining: <1m)"), MIN);
+  assert.equal(timeLeft("12% ETA: 1d 2h"), 26 * 60 * MIN);
+  // An older step's guess says nothing about the step on now.
+  assert.equal(timeLeft("remaining: ~7h 13m)\n✓ mutation\n"), null);
+  for (const other of ["", "3 tests remaining", "remaining: n/a", "remaining: 5 files", "beta 5m", "ETA 0:10:00"]) assert.equal(timeLeft(other), null, other);
+});
+
+test("jobs:verdict stops a job that has said for 15 minutes it can't finish in time", () => {
+  // Last night's run, 35 minutes into its slow step: 225 of 600 minutes used, 524 more to go.
+  const slow = { ...fine, ranMs: 225 * MIN, ceilingMs: 600 * MIN, leftMs: 524 * MIN, lateMs: 15 * MIN };
+  assert.equal(verdict(slow), "too slow: 524 minutes to go and 375 left of its 600. Make it smaller, or give it more time");
+  assert.equal(verdict({ ...slow, lateMs: 15 * MIN - 1 }), null);
+  assert.equal(verdict({ ...slow, leftMs: null, lateMs: 0 }), null);
 });
 
 function folder(t, heavy) {
@@ -60,6 +78,18 @@ test("jobs:run stops a job over its time, with what it started", (t) => {
   assert.equal(kept(f)[0].why, "over its 0 minutes");
   const child = Number(r.stdout.match(/child (\d+)/)[1]);
   assert.throws(() => process.kill(child, 0), { code: "ESRCH" });
+});
+
+/** Says how long it still needs, ten times a second, until `ms` have gone by. */
+const saying = (left, ms) => `const at = Date.now(); const i = setInterval(() => { console.log('remaining: ~' + (${left})(Date.now() - at)); if (Date.now() - at > ${ms}) clearInterval(i); }, 100)`;
+test("jobs:run stops a job that keeps saying it can't finish in time, and leaves one whose first guesses were too long", async (t) => {
+  const start = (f, left, ms) => new Promise((r) => spawn(process.execPath, [bin, "run", "job", "--minutes", "10", ...node(saying(left, ms))], { cwd: f.dir, env: f.env }).on("exit", r));
+  const slow = folder(t), warm = folder(t);
+  // 90 looks, a tenth of a second apart, stand for the 15 minutes.
+  const codes = await Promise.all([start(slow, "() => '8h 0m'", 60_000), start(warm, "(ms) => ms < 3000 ? '8h 0m' : '1m'", 25_000)]);
+  assert.notEqual(codes[0], 0);
+  assert.match(kept(slow)[0].why, /^too slow: 480 minutes to go and 10 left of its 10\./);
+  assert.deepEqual([codes[1], kept(warm)[0].why], [0, null]);
 });
 
 test("jobs:run one at a time: three started together never overlap", async (t) => {
