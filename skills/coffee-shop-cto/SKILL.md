@@ -148,8 +148,8 @@ a thing is a bug that hasn't shown up yet. *Check:* `/cto-rules`, `/cto-review`.
 6. End of a session: everything pushed, the PR description and the handoff
    true. Nothing lives only on one machine.
 7. Every 10th watched job, `coffee-job` looks for a newer version of these rules
-   (`coffee-update` looks now). Behind: tell the human, and update only on
-   their OK.
+   and installs it by itself (`coffee-update` does it now). A project's own
+   pinned copy is moved in its next pull request, no need to ask.
 
 **Never simplify away:** understanding the problem (a small diff you don't
 understand is a second bug) · validation at trust boundaries · error handling

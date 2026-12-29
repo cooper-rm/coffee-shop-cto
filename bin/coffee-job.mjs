@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../checks/git.mjs";
-import { behind, latest } from "./coffee-update.mjs";
+import { latest, update } from "./coffee-update.mjs";
 
 const DIR = process.env.COFFEE_JOBS_DIR || path.join(os.homedir(), ".cache", "coffee-shop-cto", "jobs");
 const TICK_MS = Number(process.env.COFFEE_JOB_TICK_MS) || 10_000;
@@ -183,8 +183,8 @@ export async function run(name, minutes, command) {
   record(job, code, why);
   say(why ? `✘ ${name} FAILED: ${why}. The end of its log:\n${readFileSync(log, "utf8").trim().split("\n").slice(-15).join("\n")}` : `✔ ${name} passed in ${((Date.now() - startedAt) / MIN).toFixed(1)} min`);
   const now = look && (await latest());
-  const old = now && behind(now);
-  if (old) say(old);
+  const said = now && update(now);
+  if (said) say(said);
   return why ? code || 1 : 0;
 }
 

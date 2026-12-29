@@ -119,12 +119,14 @@ Runs spend model usage, so they run on purpose, never in `npm test`. Results go 
 ### Kept up to date
 
 ```
-npx coffee-update    # is there a newer version, and how to get it
+npx coffee-update    # install a newer version now, if there is one
 ```
 
-Every 10th job run through `coffee-job` also asks GitHub for the latest version, and says so when the plugin or the
-project's checks are behind. It sends nothing about you and never updates by itself; no answer in 3 seconds changes
-nothing. A project that runs no jobs through `coffee-job` isn't told: run the command.
+It keeps itself up to date: every 10th job run through `coffee-job` asks GitHub for the version on this repo's main
+and, when it is newer, updates the Claude Code plugin on that machine; new sessions use it. It sends nothing about you,
+and no answer in 3 seconds changes nothing. The copy pinned in a project's `package.json` is everyone's on that project,
+so it isn't changed by itself: the agent is told to move it in its next pull request. A project that runs no jobs
+through `coffee-job` runs the command.
 
 ## Install
 
