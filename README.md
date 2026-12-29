@@ -66,7 +66,9 @@ npx coffee-job watch    # watch the running job again when its watchdog died
 
 A build, a type check or a full test run goes through `coffee-job`: one at a time on the machine, each with its own log.
 It is stopped when it runs over its minutes, says nothing and does nothing for 5 minutes (or says nothing for 15), when
-memory stays under 10% free, or with under 3 GB of disk; a crash for lack of memory is named as one. There is no
+memory stays under 10% free, or with under 3 GB of disk. It is also stopped early when its own log keeps saying, for 15
+minutes, that it needs over a quarter more time than it has left (`remaining: ~7h 13m`, `ETA: 40m`), unless the machine
+slept meanwhile. A crash for lack of memory is named as one. There is no
 background service to forget: the runner is the watchdog. It is plain Node on macOS and Linux, so any agent or person can use it.
 
 A short, light job needn't wait hours behind a long one: `--small` starts beside it when 3 GB and 15% of the machine's
