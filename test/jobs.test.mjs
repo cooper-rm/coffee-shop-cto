@@ -1,7 +1,7 @@
 // The watched jobs: when one is stopped (worked out by hand), what a run says and records, and what the hook refuses and tells.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -71,7 +71,7 @@ test("jobs:run one at a time: three started together never overlap", async (t) =
   assert.equal(readFileSync(marks, "utf8"), "in out in out in out ");
 });
 
-test("jobs:run one at a time: two waiting on a job that died take turns, however slowly one clears it up", async (t) => {
+test("jobs:run one at a time: two waiting on a job that died take turns, however slowly one takes it", async (t) => {
   const f = folder(t);
   const marks = path.join(f.dir, "marks");
   writeFileSync(marks, "");
@@ -79,9 +79,9 @@ test("jobs:run one at a time: two waiting on a job that died take turns, however
   f.job("run", "first", ...node("0"));
   // Process ids this high are never given out: a job whose watchdog and command are both gone.
   writeFileSync(path.join(f.env.COFFEE_JOBS_DIR, "current.json"), JSON.stringify({ name: "dead", runner: 2 ** 30, pid: 2 ** 30, beat: 0 }));
-  // The first is a second late deleting the dead job's note: by then the other one's is there.
+  // The first is a second late between seeing nobody and saying it is here: the other one must not get in between.
   const slow = path.join(f.dir, "slow.cjs");
-  writeFileSync(slow, "const fs = require('fs'); const rm = fs.rmSync; fs.rmSync = (at, o) => { if (String(at).endsWith('current.json')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000); return rm(at, o); }; require('module').syncBuiltinESMExports();");
+  writeFileSync(slow, "const fs = require('fs'); const write = fs.writeFileSync; let first = true; fs.writeFileSync = (at, ...rest) => { if (first && String(at).includes('current.json')) { first = false; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000); } return write(at, ...rest); }; require('module').syncBuiltinESMExports();");
   const start = (name, ...before) => new Promise((r) => spawn(process.execPath, [...before, bin, "run", name, ...node(script)], { cwd: f.dir, env: f.env }).on("exit", r));
   const late = start("late", "--require", slow);
   await new Promise((r) => setTimeout(r, 400));
@@ -104,6 +104,44 @@ test("jobs:watch takes over a job whose watchdog was killed, and check says so b
   assert.match(kept(f)[0].why, /^its watchdog died/);
 });
 
+test("jobs:a note left by a crash never takes another program for the job, though it has its id", async (t) => {
+  const f = folder(t);
+  f.job("run", "first", ...node("0"));
+  const stranger = spawn("sleep", ["30"], { stdio: "ignore" });
+  t.after(() => stranger.kill());
+  writeFileSync(path.join(f.env.COFFEE_JOBS_DIR, "current.json"), JSON.stringify({ name: "old", runner: stranger.pid, pid: stranger.pid, minutes: 60, cwd: f.dir, log: "x", startedAt: Date.now() - 86_400_000, beat: Date.now() - 86_000_000 }));
+  assert.match(f.job("watch").stdout, /nothing is running/);
+  assert.match(f.job("run", "next", ...node("0")).stdout, /✔ next passed/);
+  assert.equal(stranger.exitCode ?? stranger.signalCode, null);
+});
+
+test("jobs:run doesn't count the time the machine slept", async (t) => {
+  const f = folder(t);
+  const runner = spawn(process.execPath, [bin, "run", "slept", "--minutes", "0.1", ...node("setTimeout(() => {}, 2500)")], { cwd: f.dir, env: f.env, stdio: "ignore" });
+  const ended = new Promise((r) => runner.on("exit", r));
+  await new Promise((r) => setTimeout(r, 1000));
+  const { pid } = JSON.parse(readFileSync(path.join(f.env.COFFEE_JOBS_DIR, "current.json"), "utf8"));
+  // A closed lid: both stand still, past the job's 6 seconds.
+  for (const p of [runner.pid, pid]) process.kill(p, "SIGSTOP");
+  await new Promise((r) => setTimeout(r, 7000));
+  // The watchdog first: it looks before the job can end by itself.
+  process.kill(runner.pid, "SIGCONT");
+  await new Promise((r) => setTimeout(r, 400));
+  try { process.kill(pid, "SIGCONT"); } catch { /* stopped by the watchdog: the test fails below */ }
+  assert.equal(await ended, 0);
+  assert.equal(kept(f)[0].why, null);
+});
+
+test("jobs:run a cancelled job is never a passed one, even when its command ends well", async (t) => {
+  const f = folder(t);
+  const runner = spawn(process.execPath, [bin, "run", "cancelled", ...node("process.on('SIGINT', () => process.exit(0)); setInterval(() => {}, 1000)")], { cwd: f.dir, env: f.env, stdio: "ignore" });
+  const ended = new Promise((r) => runner.on("exit", r));
+  await new Promise((r) => setTimeout(r, 1000));
+  runner.kill("SIGTERM");
+  assert.notEqual(await ended, 0);
+  assert.equal(kept(f)[0].why, "cancelled (SIGTERM)");
+});
+
 test("jobs:check passes when all is well, proving it on two tiny jobs", (t) => {
   const r = folder(t).job("check");
   assert.equal(r.status, 0, r.stdout);
@@ -117,6 +155,23 @@ test("jobs:hook refuses a heavy command run bare, however it is started, and not
   for (const ok of [`node "${bin}" run types -- npx tsc --noEmit`, "npx coffee-job run types -- npx tsc --noEmit", "grep -n 'next build' package.json", "npm run verify:help", "tscheck", "git status"]) assert.equal(asks(f, ok), 0, ok);
   assert.equal(asks(folder(t), "npx tsc"), 0);
 });
+test("jobs:hook reads quotes: words about a heavy command are not one, and a watched one is not refused", (t) => {
+  const f = folder(t, ["tsc", "next build"]);
+  const hear = (command) => f.hear({ hook_event_name: "PreToolUse", tool_input: { command } });
+  for (const command of ['git commit -m "fix\ntsc passes now"', "git commit -F - <<'EOF'\nfix\ntsc passes now\nEOF", 'npx coffee-job run a -- sh -c "next build && tsc -p x"', "echo 'a; tsc'"]) assert.equal(hear(command).status, 0, command);
+  for (const command of ["./node_modules/.bin/tsc", "npx --no-install tsc", "if true; then tsc; fi", 'X="a b" tsc', "cat <<'EOF'\nhi\nEOF\ntsc"]) assert.equal(hear(command).status, 2, command);
+  assert.match(hear('tsc -p "my app"').stderr, /-- tsc -p "my app"/);
+});
+
+test("jobs:hook a job started in a folder of the project is the project's; one in a neighbour whose name starts the same is not", (t) => {
+  const f = folder(t, []);
+  const tell = (cwd) => { mkdirSync(cwd, { recursive: true }); spawnSync(process.execPath, [bin, "run", path.basename(cwd), ...node("process.exit(1)")], { cwd, env: f.env }); return f.hear({ hook_event_name: "Stop" }).stderr; };
+  assert.equal(tell(`${f.dir}-next`), "");
+  rmSync(`${f.dir}-next`, { recursive: true });
+  assert.match(tell(path.join(f.dir, "app")), /app failed: exit 1/);
+  assert.equal(f.hear({ hook_event_name: "Stop" }).stderr, "");
+});
+
 test("jobs:hook refuses a wait that finds itself", (t) => {
   const f = folder(t, []);
   assert.equal(asks(f, 'until ! pgrep -f "run.sh types" >/dev/null; do sleep 2; done'), 2);

@@ -30,16 +30,28 @@ const say = (words) => console.log(`coffee-job: ${words}`);
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
 
+/**
+ * The process a note names, still the same one: ids are given out again, and after a crash or a restart the note's may be
+ * a stranger's. One that started after the note was last written is.
+ */
+function same(pid, beat) {
+  if (!pid || !alive(pid)) return false;
+  const started = Date.parse(spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5000, env: { ...process.env, LC_ALL: "C" } }).stdout);
+  return !(started > beat);
+}
 /** The job on now, or null. `watched`: its watchdog looked at it lately. */
 export function current() {
   const job = readJson(CURRENT);
-  if (!job || (!alive(job.runner) && !(job.pid && alive(job.pid)))) return null;
-  return { ...job, watched: alive(job.runner) && Date.now() - job.beat < Math.max(TICK_MS * 6, MIN) };
+  if (!job) return null;
+  const runner = same(job.runner, job.beat);
+  if (!runner && !same(job.pid, job.beat)) return null;
+  return { ...job, watched: runner && Date.now() - job.beat < Math.max(TICK_MS * 6, MIN) };
 }
 export const history = () => { try { return readFileSync(HISTORY, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
-/** What failed in this folder and nobody has been told about yet. */
-export const unseen = (cwd) => history().filter((j) => j.why && !j.seen && j.cwd === cwd);
-export const markSeen = (cwd) => writeFileSync(HISTORY, history().map((j) => JSON.stringify(j.cwd === cwd ? { ...j, seen: true } : j)).join("\n") + "\n");
+export const within = (cwd, folder) => cwd === folder || !!cwd?.startsWith(folder + path.sep);
+/** What failed in this folder, or in one under it, and nobody has been told about yet. */
+export const unseen = (cwd) => history().filter((j) => j.why && !j.seen && within(j.cwd, cwd));
+export const markSeen = (cwd) => writeFileSync(HISTORY, history().map((j) => JSON.stringify(within(j.cwd, cwd) ? { ...j, seen: true } : j)).join("\n") + "\n");
 
 /** Why a job must stop now, or null. Low memory has to last three looks: a build's peak is not a fault. */
 export function verdict({ ranMs, ceilingMs, silentMs, cpu, lowLooks, diskGb }) {
@@ -91,21 +103,25 @@ const save = (job) => {
 };
 /** Looks every tick until the job ends; the reason it was stopped, or null when it ended by itself. */
 async function guard(job) {
-  let lowLooks = 0;
+  let lowLooks = 0, looked = Date.now(), slept = 0, woke = 0;
   while (alive(job.pid)) {
+    // Looks this far apart: the machine slept (a closed lid), and the job with it. That time is nobody's.
+    const now = Date.now();
+    if (now - looked > TICK_MS * 6) (slept += now - looked), (woke = now);
+    looked = now;
     save(job);
     const free = freeMemory();
     lowLooks = free !== null && free < 10 ? lowLooks + 1 : 0;
     const disk = statfsSync(DIR);
     const why = verdict({
-      ranMs: Date.now() - job.startedAt, ceilingMs: job.minutes * MIN, silentMs: Date.now() - statSync(job.log).mtimeMs,
+      ranMs: Date.now() - job.startedAt - slept, ceilingMs: job.minutes * MIN, silentMs: Date.now() - Math.max(woke, statSync(job.log).mtimeMs),
       cpu: family(job.pid).cpu, lowLooks, diskGb: (disk.bavail * disk.bsize) / 1e9,
     });
     if (why) {
       await stop(job.pid);
       return why;
     }
-    for (let slept = 0; slept < TICK_MS && alive(job.pid); slept += 100) await sleep(100);
+    for (let waited = 0; waited < TICK_MS && alive(job.pid); waited += 100) await sleep(100);
   }
   return null;
 }
@@ -173,12 +189,13 @@ export async function run(name, minutes, command) {
   const ended = new Promise((r) => child.on("error", (e) => (appendFileSync(log, `${e.message}\n`), r(127))).on("exit", (code, sig) => r(code ?? 128 + (os.constants.signals[sig] ?? 0))));
   const job = { name, minutes, cwd: process.cwd(), log, pid: child.pid ?? process.pid, startedAt };
   say(`${name} started, at most ${minutes} minutes, log ${log}`);
-  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(sig, () => void stop(job.pid));
+  let cancelled = null;
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(sig, () => ((cancelled = sig), void stop(job.pid)));
   // The machine doesn't sleep under a night's run.
   if (process.platform === "darwin" && child.pid) spawn("caffeinate", ["-i", "-w", String(child.pid)], { stdio: "ignore" }).on("error", () => {}).unref();
   const stopped = child.pid ? await guard(job) : null;
   const code = await ended;
-  const why = stopped ?? (code === 0 ? null : ranOut(code, log) ? "ran out of memory" : `exit ${code}`);
+  const why = stopped ?? (cancelled ? `cancelled (${cancelled})` : code === 0 ? null : ranOut(code, log) ? "ran out of memory" : `exit ${code}`);
   const look = countRun();
   record(job, code, why);
   say(why ? `✘ ${name} FAILED: ${why}. The end of its log:\n${readFileSync(log, "utf8").trim().split("\n").slice(-15).join("\n")}` : `✔ ${name} passed in ${((Date.now() - startedAt) / MIN).toFixed(1)} min`);

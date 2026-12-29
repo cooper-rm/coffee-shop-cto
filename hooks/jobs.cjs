@@ -10,9 +10,15 @@ const { pathToFileURL } = require("url");
 const job = path.join(__dirname, "..", "bin", "coffee-job.mjs");
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
-/** The commands in a line, each without its variables and the words that only start it. */
-const commands = (line) =>
-  line.split(/&&|\|\||[;|&\n()]/).map((c) => c.trim().replace(/^((\w+=("[^"]*"|'[^']*'|\S*)|nohup|time|exec|caffeinate( -\w+)*|npx)\s+)*/, ""));
+/** The commands in a line, each without its variables and the words that only start it. What is quoted is one word, never a command. */
+function commands(line) {
+  const kept = [];
+  const plain = line.replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2(?=\s|$)/g, "").replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (q) => `\0${kept.push(q) - 1}\0`);
+  return plain
+    .split(/&&|\|\||[;|&\n()]/)
+    .map((c) => c.trim().replace(/^((\w+=\S*|then|do|else|if|while|until|!|\{|nohup|time|exec|caffeinate( -\w+)*|npx( -\S+)*)\s+)*/, "").replace(/^\S*node_modules\/\.bin\//, ""))
+    .map((c) => c.replace(/\0(\d+)\0/g, (_, i) => kept[i]));
+}
 
 function refusal(line, heavy) {
   if (/\b(until|while)\b[^;\n]*\bpgrep\s+-\w*f/.test(line))
@@ -22,11 +28,11 @@ function refusal(line, heavy) {
 }
 
 async function news() {
-  const { current, markSeen, unseen } = await import(pathToFileURL(job).href);
+  const { current, markSeen, unseen, within } = await import(pathToFileURL(job).href);
   const said = unseen(root).map((j) => `${j.name} failed: ${j.why}. Log: ${j.log}`);
   if (said.length) markSeen(root);
   const now = current();
-  if (now && !now.watched && now.cwd === root) said.push(`${now.name} is running with no watchdog. Run in the background: node "${job}" watch`);
+  if (now && !now.watched && within(now.cwd, root)) said.push(`${now.name} is running with no watchdog. Run in the background: node "${job}" watch`);
   return said.join("\n");
 }
 
