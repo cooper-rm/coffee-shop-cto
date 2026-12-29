@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fits, timeLeft, verdict } from "../bin/coffee-job.mjs";
+import { fits, late, timeLeft, verdict } from "../bin/coffee-job.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const bin = path.join(root, "bin", "coffee-job.mjs");
@@ -34,9 +34,23 @@ test("jobs:timeLeft reads the time a job's last line says it needs, and nothing 
   assert.equal(timeLeft("remaining: ~2h 0m)\nremaining: ~50s)\n\n"), 50_000);
   assert.equal(timeLeft("elapsed: 1m, remaining: <1m)"), MIN);
   assert.equal(timeLeft("12% ETA: 1d 2h"), 26 * 60 * MIN);
+  assert.equal(timeLeft("ETA 7h13m"), 433 * MIN);
+  assert.equal(timeLeft("eta: 2m30s"), 150_000);
   // An older step's guess says nothing about the step on now.
   assert.equal(timeLeft("remaining: ~7h 13m)\n✓ mutation\n"), null);
-  for (const other of ["", "3 tests remaining", "remaining: n/a", "remaining: 5 files", "beta 5m", "ETA 0:10:00"]) assert.equal(timeLeft(other), null, other);
+  for (const other of ["", "3 tests remaining", "remaining: n/a", "remaining: 5 files", "beta 5m", "ETA 0:10:00", "remaining: 5min"]) assert.equal(timeLeft(other), null, other);
+});
+
+test("jobs:late starts just over a quarter too long, and only an estimate that fits, or a minute without one, ends it", () => {
+  const at = (ranMs, leftMs) => ({ ranMs, restMs: 100 * MIN, leftMs });
+  assert.equal(late(null, at(0, 125 * MIN)), null);
+  assert.deepEqual(late(null, at(5, 125 * MIN + 1)), { from: 5, seen: 5 });
+  assert.deepEqual(late({ from: 5, seen: 5 }, at(9, 200 * MIN)), { from: 5, seen: 9 });
+  assert.equal(late({ from: 5, seen: 9 }, at(10, 125 * MIN)), null);
+  // Another line came last at this look: still the same step, for a minute.
+  assert.deepEqual(late({ from: 5, seen: 9 }, at(9 + MIN, null)), { from: 5, seen: 9 });
+  assert.equal(late({ from: 5, seen: 9 }, at(10 + MIN, null)), null);
+  assert.equal(late(null, at(10, null)), null);
 });
 
 test("jobs:verdict stops a job that has said for 15 minutes it can't finish in time", () => {
@@ -82,14 +96,24 @@ test("jobs:run stops a job over its time, with what it started", (t) => {
 
 /** Says how long it still needs, ten times a second, until `ms` have gone by. */
 const saying = (left, ms) => `const at = Date.now(); const i = setInterval(() => { console.log('remaining: ~' + (${left})(Date.now() - at)); if (Date.now() - at > ${ms}) clearInterval(i); }, 100)`;
-test("jobs:run stops a job that keeps saying it can't finish in time, and leaves one whose first guesses were too long", async (t) => {
+test("jobs:run stops a job that keeps saying it can't finish in time, and leaves one whose first guesses were too long, or one that slept", async (t) => {
   const start = (f, left, ms) => new Promise((r) => spawn(process.execPath, [bin, "run", "job", "--minutes", "10", ...node(saying(left, ms))], { cwd: f.dir, env: f.env }).on("exit", r));
-  const slow = folder(t), warm = folder(t);
+  const slow = folder(t), warm = folder(t), slept = folder(t);
   // 90 looks, a tenth of a second apart, stand for the 15 minutes.
-  const codes = await Promise.all([start(slow, "() => '8h 0m'", 60_000), start(warm, "(ms) => ms < 3000 ? '8h 0m' : '1m'", 25_000)]);
+  const ends = [start(slow, "() => '8h 0m'", 60_000), start(warm, "(ms) => ms < 3000 ? '8h 0m' : '1m'", 25_000)];
+  // A closed lid: the job's own clock counted the sleep, so its estimate says nothing any more.
+  const runner = spawn(process.execPath, [bin, "run", "job", "--minutes", "10", ...node(saying("() => '8h 0m'", 20_000))], { cwd: slept.dir, env: slept.env });
+  ends.push(new Promise((r) => runner.on("exit", r)));
+  await new Promise((r) => setTimeout(r, 1500));
+  const { pid } = JSON.parse(readFileSync(path.join(slept.env.COFFEE_JOBS_DIR, "current.json"), "utf8"));
+  for (const p of [runner.pid, pid]) process.kill(p, "SIGSTOP");
+  await new Promise((r) => setTimeout(r, 2000));
+  for (const p of [runner.pid, pid]) process.kill(p, "SIGCONT");
+  const codes = await Promise.all(ends);
   assert.notEqual(codes[0], 0);
   assert.match(kept(slow)[0].why, /^too slow: 480 minutes to go and 10 left of its 10\./);
   assert.deepEqual([codes[1], kept(warm)[0].why], [0, null]);
+  assert.deepEqual([codes[2], kept(slept)[0].why], [0, null]);
 });
 
 test("jobs:run one at a time: three started together never overlap", async (t) => {

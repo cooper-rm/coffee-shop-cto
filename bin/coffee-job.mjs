@@ -9,7 +9,7 @@
 //   coffee-job watch                                     watches the running job again when its own watchdog has died
 // No daemon: the runner is the watchdog, so nothing runs heavy without one. Plain Node, for any agent or person.
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,8 +75,17 @@ const UNIT_MS = { d: 24 * 60 * MIN, h: 60 * MIN, m: MIN, s: 1000 };
  */
 export function timeLeft(log) {
   const last = log.trimEnd().split(/[\r\n]/).at(-1);
-  const words = last.match(/\b(?:remaining|eta):?\s*[~<]?\s*((?:\d+\s*[dhms]\b\s*)+)/i)?.[1];
+  const words = last.match(/\b(?:remaining|eta):?\s*[~<]?\s*((?:\d+\s*[dhms](?![a-z])\s*)+)/i)?.[1];
   return words ? [...words.matchAll(/(\d+)\s*([dhms])/gi)].reduce((sum, [, n, unit]) => sum + n * UNIT_MS[unit.toLowerCase()], 0) : null;
+}
+
+/**
+ * Since when a job has been on course to miss its time by over a quarter, and when it last said so; null when it isn't.
+ * Another line coming last is no news for a minute; after that the slow step is over.
+ */
+export function late(before, { ranMs, restMs, leftMs }) {
+  if (leftMs === null) return before && ranMs - before.seen <= 6 * TICK_MS ? before : null;
+  return leftMs > 1.25 * restMs ? { from: before?.from ?? ranMs, seen: ranMs } : null;
 }
 
 /** Why a job must stop now, or null. Low memory has to last three looks: a build's peak is not a fault. A small job beside a big one makes way at the first. */
@@ -137,9 +146,23 @@ const save = (job) => {
   writeFileSync(`${note}.${process.pid}`, JSON.stringify({ ...job, runner: process.pid, beat: Date.now() }));
   renameSync(`${note}.${process.pid}`, note);
 };
+/** The end of a log, however big it is. */
+function lastWords(log) {
+  try {
+    const file = openSync(log, "r");
+    try {
+      const end = Buffer.alloc(2000);
+      return end.toString("utf8", 0, readSync(file, end, 0, end.length, Math.max(0, fstatSync(file).size - end.length)));
+    } finally {
+      closeSync(file);
+    }
+  } catch {
+    return "";
+  }
+}
 /** Looks every tick until the job ends; the reason it was stopped, or null when it ended by itself. */
 async function guard(job) {
-  let lateFrom = null, lowLooks = 0, looked = Date.now(), slept = 0, woke = 0;
+  let tooSlow = null, lowLooks = 0, looked = Date.now(), slept = 0, woke = 0;
   while (alive(job.pid)) {
     // Looks this far apart: the machine slept (a closed lid), and the job with it. That time is nobody's.
     const now = Date.now();
@@ -150,10 +173,12 @@ async function guard(job) {
     lowLooks = free !== null && free < 10 ? lowLooks + 1 : 0;
     const disk = statfsSync(DIR);
     // From this look's own time: asleep halfway through a look is counted at the next.
-    const ranMs = now - job.startedAt - slept, ceilingMs = job.minutes * MIN, leftMs = timeLeft(said(job.log).slice(-2000));
-    lateFrom = leftMs !== null && leftMs > 1.25 * (ceilingMs - ranMs) ? (lateFrom ?? ranMs) : null;
+    const ranMs = now - job.startedAt - slept, ceilingMs = job.minutes * MIN,
+      // cto: a job's own clock counts the sleep, so after one its estimate is not used; the time limit still holds.
+      leftMs = slept ? null : timeLeft(lastWords(job.log));
+    tooSlow = late(tooSlow, { ranMs, restMs: ceilingMs - ranMs, leftMs });
     const why = verdict({
-      ranMs, ceilingMs, leftMs, lateMs: lateFrom === null ? 0 : ranMs - lateFrom, silentMs: now - Math.max(woke, statSync(job.log, { throwIfNoEntry: false })?.mtimeMs ?? now),
+      ranMs, ceilingMs, leftMs, lateMs: tooSlow && leftMs !== null ? ranMs - tooSlow.from : 0, silentMs: now - Math.max(woke, statSync(job.log, { throwIfNoEntry: false })?.mtimeMs ?? now),
       ...family(job.pid), small: job.small, beside: !!job.small && !!current(), lowLooks, diskGb: (disk.bavail * disk.bsize) / 1e9,
     });
     if (why) {
@@ -313,7 +338,7 @@ export function check() {
   if (!jobs.length) line(true, "nothing is running now");
   for (const job of jobs) line(job.watched, `${job.name} is running and watched`, "Run `coffee-job watch`");
   const missed = unseen(process.cwd());
-  line(!missed.length, missed.length ? `failed and not looked at: ${missed.map((j) => `${j.name} (${j.why}, ${j.log})`).join("; ")}` : "no failure waiting to be looked at", "Read the log, then run it again");
+  line(!missed.length, missed.length ? `failed and not looked at: ${missed.map((j) => `${j.name} (${j.why}, ${j.log})`).join("; ")}` : "no failure waiting to be looked at", "Read the log and fix the cause, then run it again");
   if (missed.length) markSeen(process.cwd());
   return problems.length ? 1 : 0;
 }
