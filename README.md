@@ -116,6 +116,16 @@ Runs spend model usage, so they run on purpose, never in `npm test`. Results go 
 | `/cto-rules` | the project's rules checked for contradictions, duplicates, stale and unenforced rules |
 | `/cto-watch` | is the job watchdog working, did anything fail unseen; restart it |
 
+### Kept up to date
+
+```
+npx coffee-update    # is there a newer version, and how to get it
+```
+
+Every 10th job run through `coffee-job` also asks GitHub for the latest version, and says so when the plugin or the
+project's checks are behind. It sends nothing about you and never updates by itself; no answer in 3 seconds changes
+nothing. A project that runs no jobs through `coffee-job` isn't told: run the command.
+
 ## Install
 
 ```

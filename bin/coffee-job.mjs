@@ -6,16 +6,20 @@
 //   coffee-job watch                                     watches the running job again when its own watchdog has died
 // No daemon: the runner is the watchdog, so nothing runs heavy without one. Plain Node, for any agent or person.
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../checks/git.mjs";
+import { behind, latest } from "./coffee-update.mjs";
 
 const DIR = process.env.COFFEE_JOBS_DIR || path.join(os.homedir(), ".cache", "coffee-shop-cto", "jobs");
 const TICK_MS = Number(process.env.COFFEE_JOB_TICK_MS) || 10_000;
 const CURRENT = path.join(DIR, "current.json");
 const HISTORY = path.join(DIR, "history.jsonl");
+const RUNS = path.join(DIR, "runs.json");
+/** Jobs between two looks for a newer Coffee Shop CTO. */
+const LOOK_EVERY = 10;
 const KEEP = 100;
 const MIN = 60_000;
 const GRACE_MS = 30_000;
@@ -80,7 +84,11 @@ async function stop(pid) {
   signal(pids, "SIGKILL");
 }
 
-const save = (job) => writeFileSync(CURRENT, JSON.stringify({ ...job, runner: process.pid, beat: Date.now() }));
+/** Swapped in whole: half a note read by a waiting job would look like no job. */
+const save = (job) => {
+  writeFileSync(`${CURRENT}.${process.pid}`, JSON.stringify({ ...job, runner: process.pid, beat: Date.now() }));
+  renameSync(`${CURRENT}.${process.pid}`, CURRENT);
+};
 /** Looks every tick until the job ends; the reason it was stopped, or null when it ended by itself. */
 async function guard(job) {
   let lowLooks = 0;
@@ -102,20 +110,33 @@ async function guard(job) {
   return null;
 }
 
-/** Ours once nobody else's job runs. The file is made in one step, so two waiting at once can't both have it. */
+/** Looks and takes in one go, behind a folder only one can make: a waiting job must never clear away a note that has become another's. */
+function tryTurn(name) {
+  const door = path.join(DIR, "turn");
+  try {
+    mkdirSync(door);
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    // Held for milliseconds; after 10 s whoever held it has died.
+    if (Date.now() - (statSync(door, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 10_000) rmSync(door, { recursive: true, force: true });
+    return false;
+  }
+  try {
+    if (current()) return false;
+    save({ name });
+    return true;
+  } finally {
+    rmSync(door, { recursive: true, force: true });
+  }
+}
+
+/** Ours once nobody else's job runs. */
 async function takeTurn(name) {
-  for (let waited = 0; waited < LONGEST_WAIT_MS; waited += 1000) {
+  let told = false;
+  for (const from = Date.now(); Date.now() - from < LONGEST_WAIT_MS; await sleep(told ? 1000 : 100)) {
+    if (tryTurn(name)) return true;
     const job = current();
-    if (!job) {
-      if (readJson(CURRENT)) rmSync(CURRENT, { force: true });
-      try {
-        writeFileSync(CURRENT, JSON.stringify({ name, runner: process.pid, beat: Date.now() }), { flag: "wx" });
-        return true;
-      } catch (e) {
-        if (e.code !== "EEXIST") throw e;
-      }
-    } else if (waited === 0) say(`${name} waits for ${job.name} to finish`);
-    await sleep(1000);
+    if (job && !told) (say(`${name} waits for ${job.name} to finish`), (told = true));
   }
   return false;
 }
@@ -131,6 +152,13 @@ function record(job, code, why) {
   writeFileSync(HISTORY, kept.map((j) => JSON.stringify(j)).join("\n") + "\n");
   for (const old of readdirSync(DIR).filter((f) => f.endsWith(".log")).sort().slice(0, -KEEP)) rmSync(path.join(DIR, old), { force: true });
   rmSync(CURRENT, { force: true });
+}
+
+/** One more job done (while the turn is still ours); true every 10th. */
+function countRun() {
+  const runs = (Number(readJson(RUNS)) || 0) + 1;
+  writeFileSync(RUNS, String(runs));
+  return runs % LOOK_EVERY === 0;
 }
 
 const ranOut = (code, log) => code === 134 || /heap out of memory/.test(readFileSync(log, "utf8").slice(-20_000));
@@ -151,8 +179,12 @@ export async function run(name, minutes, command) {
   const stopped = child.pid ? await guard(job) : null;
   const code = await ended;
   const why = stopped ?? (code === 0 ? null : ranOut(code, log) ? "ran out of memory" : `exit ${code}`);
+  const look = countRun();
   record(job, code, why);
   say(why ? `✘ ${name} FAILED: ${why}. The end of its log:\n${readFileSync(log, "utf8").trim().split("\n").slice(-15).join("\n")}` : `✔ ${name} passed in ${((Date.now() - startedAt) / MIN).toFixed(1)} min`);
+  const now = look && (await latest());
+  const old = now && behind(now);
+  if (old) say(old);
   return why ? code || 1 : 0;
 }
 

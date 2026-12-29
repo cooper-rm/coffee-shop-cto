@@ -16,6 +16,7 @@
     "coffee-tests-guard": "checks/tests-guard.mjs",
     "coffee-allowlist-shrinks": "checks/allowlist-shrinks.mjs",
     "coffee-job": "bin/coffee-job.mjs",
+    "coffee-update": "bin/coffee-update.mjs",
     "coffee-init": "bin/coffee-init.mjs"
   },
   "scripts": {

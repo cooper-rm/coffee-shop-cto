@@ -71,6 +71,24 @@ test("jobs:run one at a time: three started together never overlap", async (t) =
   assert.equal(readFileSync(marks, "utf8"), "in out in out in out ");
 });
 
+test("jobs:run one at a time: two waiting on a job that died take turns, however slowly one clears it up", async (t) => {
+  const f = folder(t);
+  const marks = path.join(f.dir, "marks");
+  writeFileSync(marks, "");
+  const script = `const fs = require('fs'); fs.appendFileSync(${JSON.stringify(marks)}, 'in '); setTimeout(() => fs.appendFileSync(${JSON.stringify(marks)}, 'out '), 1500)`;
+  f.job("run", "first", ...node("0"));
+  // Process ids this high are never given out: a job whose watchdog and command are both gone.
+  writeFileSync(path.join(f.env.COFFEE_JOBS_DIR, "current.json"), JSON.stringify({ name: "dead", runner: 2 ** 30, pid: 2 ** 30, beat: 0 }));
+  // The first is a second late deleting the dead job's note: by then the other one's is there.
+  const slow = path.join(f.dir, "slow.cjs");
+  writeFileSync(slow, "const fs = require('fs'); const rm = fs.rmSync; fs.rmSync = (at, o) => { if (String(at).endsWith('current.json')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000); return rm(at, o); }; require('module').syncBuiltinESMExports();");
+  const start = (name, ...before) => new Promise((r) => spawn(process.execPath, [...before, bin, "run", name, ...node(script)], { cwd: f.dir, env: f.env }).on("exit", r));
+  const late = start("late", "--require", slow);
+  await new Promise((r) => setTimeout(r, 400));
+  await Promise.all([late, start("next")]);
+  assert.equal(readFileSync(marks, "utf8"), "in out in out ");
+});
+
 test("jobs:watch takes over a job whose watchdog was killed, and check says so before", async (t) => {
   const f = folder(t, []);
   const runner = spawn(process.execPath, [bin, "run", "long", ...node("setTimeout(() => {}, 4000)")], { cwd: f.dir, env: f.env, stdio: "ignore" });

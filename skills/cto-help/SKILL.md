@@ -17,4 +17,6 @@ Print this card, nothing else:
 
 **Checks** (in projects using `coffee-shop-cto/lint`): every edit is linted by a hook · fast checks before push · everything before merge (`coffee-red-first`, `coffee-tests-guard`, `coffee-new-deps`, `coffee-dupes`, `coffee-allowlist-shrinks`, `coffee-timing-budget`)
 
+**Up to date?** `npx coffee-update` (`coffee-job` looks every 10th job)
+
 **Other tools:** `npx coffee-init` writes the rules for Cursor, Windsurf, Cline, Kiro, Copilot, Codex / AGENTS.md and Gemini into the current project.
