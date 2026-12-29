@@ -55,6 +55,28 @@ npx coffee-allowlist-shrinks origin/main path/to/allowlist
 npx coffee-timing-budget timing.json
 ```
 
+### Heavy jobs, watched
+
+```
+npx coffee-job run types --minutes 20 -- npx tsc --noEmit
+npx coffee-job check    # is it working, is what runs now watched, what failed unseen
+npx coffee-job watch    # watch the running job again when its watchdog died
+```
+
+A build, a type check or a full test run goes through `coffee-job`: one at a time on the machine, each with its own log.
+It is stopped when it runs over its minutes, says nothing and does nothing for 5 minutes (or says nothing for 15), when
+memory stays under 10% free, or with under 3 GB of disk; a crash for lack of memory is named as one. There is no
+background service to forget: the runner is the watchdog. It is plain Node on macOS and Linux, so any agent or person can use it.
+
+In Claude Code hooks keep it on, in a project whose `package.json` lists its heavy commands:
+
+```json
+"coffeeShop": { "heavy": ["tsc", "next build", "npm run verify"] }
+```
+
+One of those run bare is refused, with the line to run instead. A failure nobody looked at is told at the start of a
+session and before the agent stops.
+
 ## Other tools
 
 Every agent tool gets the same ten rules, generated from the one source (`npm run build:rules`, kept in step by a test):
@@ -92,6 +114,19 @@ Runs spend model usage, so they run on purpose, never in `npm test`. Results go 
 | `/cto-debt` | every `cto:` corner-cut comment in one ledger |
 | `/cto-help` | the ten rules and commands on one card |
 | `/cto-rules` | the project's rules checked for contradictions, duplicates, stale and unenforced rules |
+| `/cto-watch` | is the job watchdog working, did anything fail unseen; restart it |
+
+### Kept up to date
+
+```
+npx coffee-update    # install a newer version now, if there is one
+```
+
+It keeps itself up to date: every 10th job run through `coffee-job` asks GitHub for the version on this repo's main
+and, when it is newer, updates the Claude Code plugin on that machine; new sessions use it. It sends nothing about you,
+and no answer in 3 seconds changes nothing. The copy pinned in a project's `package.json` is everyone's on that project,
+so it isn't changed by itself: the agent is told to move it in its next pull request. A project that runs no jobs
+through `coffee-job` runs the command.
 
 ## Install
 

@@ -1,0 +1,253 @@
+#!/usr/bin/env node
+// Heavy commands (a build, a type check, a full test run), one at a time on this machine, each watched while it runs.
+//   coffee-job run <name> [--minutes N] -- <command…>   waits its turn, keeps a log, stops it when it is stuck, over
+//                                                        time, or the machine is out of memory or disk
+//   coffee-job check                                     is the watchdog working, is what runs now watched, what failed
+//   coffee-job watch                                     watches the running job again when its own watchdog has died
+// No daemon: the runner is the watchdog, so nothing runs heavy without one. Plain Node, for any agent or person.
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { isMain } from "../checks/git.mjs";
+import { latest, update } from "./coffee-update.mjs";
+
+const DIR = process.env.COFFEE_JOBS_DIR || path.join(os.homedir(), ".cache", "coffee-shop-cto", "jobs");
+const TICK_MS = Number(process.env.COFFEE_JOB_TICK_MS) || 10_000;
+const CURRENT = path.join(DIR, "current.json");
+const HISTORY = path.join(DIR, "history.jsonl");
+const RUNS = path.join(DIR, "runs.json");
+/** Jobs between two looks for a newer Coffee Shop CTO. */
+const LOOK_EVERY = 10;
+const KEEP = 100;
+const MIN = 60_000;
+const GRACE_MS = 30_000;
+const LONGEST_WAIT_MS = 6 * 60 * MIN;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const say = (words) => console.log(`coffee-job: ${words}`);
+
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
+
+/**
+ * The process a note names, still the same one: ids are given out again, and after a crash or a restart the note's may be
+ * a stranger's. One that started after the note was last written is.
+ */
+function same(pid, beat) {
+  if (!pid || !alive(pid)) return false;
+  const started = Date.parse(spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5000, env: { ...process.env, LC_ALL: "C" } }).stdout);
+  return !(started > beat);
+}
+/** The job on now, or null. `watched`: its watchdog looked at it lately. */
+export function current() {
+  const job = readJson(CURRENT);
+  if (!job) return null;
+  const runner = same(job.runner, job.beat);
+  if (!runner && !same(job.pid, job.beat)) return null;
+  return { ...job, watched: runner && Date.now() - job.beat < Math.max(TICK_MS * 6, MIN) };
+}
+export const history = () => { try { return readFileSync(HISTORY, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+export const within = (cwd, folder) => cwd === folder || !!cwd?.startsWith(folder + path.sep);
+/** What failed in this folder, or in one under it, and nobody has been told about yet. */
+export const unseen = (cwd) => history().filter((j) => j.why && !j.seen && within(j.cwd, cwd));
+export const markSeen = (cwd) => writeFileSync(HISTORY, history().map((j) => JSON.stringify(within(j.cwd, cwd) ? { ...j, seen: true } : j)).join("\n") + "\n");
+
+/** Why a job must stop now, or null. Low memory has to last three looks: a build's peak is not a fault. */
+export function verdict({ ranMs, ceilingMs, silentMs, cpu, lowLooks, diskGb }) {
+  if (ranMs >= ceilingMs) return `over its ${Math.round(ceilingMs / MIN)} minutes`;
+  if (lowLooks >= 3) return "the machine ran out of memory";
+  if (diskGb < 3) return "under 3 GB of disk left";
+  if (silentMs >= 5 * MIN && cpu < 2) return "stuck: 5 minutes with no output and no work";
+  if (silentMs >= 15 * MIN) return "stuck: 15 minutes with no output";
+  return null;
+}
+
+/** How much memory is free, in percent; null where it can't be read. macOS counts what it can reclaim, as the system does. */
+export function freeMemory() {
+  if (process.platform === "darwin") {
+    const said = spawnSync("memory_pressure", ["-Q"], { encoding: "utf8", timeout: 5000 }).stdout?.match(/(\d+)%/);
+    return said ? Number(said[1]) : null;
+  }
+  try {
+    const kb = (key) => Number(readFileSync("/proc/meminfo", "utf8").match(new RegExp(`${key}:\\s+(\\d+)`))[1]);
+    return Math.round((100 * kb("MemAvailable")) / kb("MemTotal"));
+  } catch {
+    return null;
+  }
+}
+
+/** A process and everything it started, with the CPU they use together. */
+function family(pid) {
+  const rows = (spawnSync("ps", ["axo", "pid=,ppid=,pcpu="], { encoding: "utf8", timeout: 5000 }).stdout ?? "").trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number));
+  const pids = new Set([pid]);
+  for (let before = 0; before !== pids.size;) {
+    before = pids.size;
+    for (const [child, parent] of rows) if (pids.has(parent)) pids.add(child);
+  }
+  return { pids: [...pids], cpu: rows.filter(([p]) => pids.has(p)).reduce((sum, [, , cpu]) => sum + cpu, 0) };
+}
+const signal = (pids, name) => { for (const p of pids) try { process.kill(p, name); } catch { /* gone already */ } };
+/** Asks nicely, then not, only what the job itself started. */
+async function stop(pid) {
+  const { pids } = family(pid);
+  signal(pids, "SIGINT");
+  for (let waited = 0; waited < GRACE_MS && pids.some(alive); waited += 200) await sleep(200);
+  signal(pids, "SIGKILL");
+}
+
+/** Swapped in whole: half a note read by a waiting job would look like no job. */
+const save = (job) => {
+  writeFileSync(`${CURRENT}.${process.pid}`, JSON.stringify({ ...job, runner: process.pid, beat: Date.now() }));
+  renameSync(`${CURRENT}.${process.pid}`, CURRENT);
+};
+/** Looks every tick until the job ends; the reason it was stopped, or null when it ended by itself. */
+async function guard(job) {
+  let lowLooks = 0, looked = Date.now(), slept = 0, woke = 0;
+  while (alive(job.pid)) {
+    // Looks this far apart: the machine slept (a closed lid), and the job with it. That time is nobody's.
+    const now = Date.now();
+    if (now - looked > TICK_MS * 6) (slept += now - looked), (woke = now);
+    looked = now;
+    save(job);
+    const free = freeMemory();
+    lowLooks = free !== null && free < 10 ? lowLooks + 1 : 0;
+    const disk = statfsSync(DIR);
+    const why = verdict({
+      ranMs: Date.now() - job.startedAt - slept, ceilingMs: job.minutes * MIN, silentMs: Date.now() - Math.max(woke, statSync(job.log).mtimeMs),
+      cpu: family(job.pid).cpu, lowLooks, diskGb: (disk.bavail * disk.bsize) / 1e9,
+    });
+    if (why) {
+      await stop(job.pid);
+      return why;
+    }
+    for (let waited = 0; waited < TICK_MS && alive(job.pid); waited += 100) await sleep(100);
+  }
+  return null;
+}
+
+/** Looks and takes in one go, behind a folder only one can make: a waiting job must never clear away a note that has become another's. */
+function tryTurn(name) {
+  const door = path.join(DIR, "turn");
+  try {
+    mkdirSync(door);
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    // Held for milliseconds; after 10 s whoever held it has died.
+    if (Date.now() - (statSync(door, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 10_000) rmSync(door, { recursive: true, force: true });
+    return false;
+  }
+  try {
+    if (current()) return false;
+    save({ name });
+    return true;
+  } finally {
+    rmSync(door, { recursive: true, force: true });
+  }
+}
+
+/** Ours once nobody else's job runs. */
+async function takeTurn(name) {
+  let told = false;
+  for (const from = Date.now(); Date.now() - from < LONGEST_WAIT_MS; await sleep(told ? 1000 : 100)) {
+    if (tryTurn(name)) return true;
+    const job = current();
+    if (job && !told) (say(`${name} waits for ${job.name} to finish`), (told = true));
+  }
+  return false;
+}
+
+/** Node's own memory limit is about 4 GB; a big type check needs more. Six tenths of the machine, unless one is set. */
+function withMemory(env) {
+  if (/max-old-space-size/.test(env.NODE_OPTIONS ?? "")) return env;
+  return { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --max-old-space-size=${Math.round((os.totalmem() / 2 ** 20) * 0.6)}`.trim() };
+}
+
+function record(job, code, why) {
+  const kept = [...history(), { name: job.name, cwd: job.cwd, log: job.log, code, why, minutes: +((Date.now() - job.startedAt) / MIN).toFixed(1), at: new Date().toISOString() }].slice(-KEEP);
+  writeFileSync(HISTORY, kept.map((j) => JSON.stringify(j)).join("\n") + "\n");
+  for (const old of readdirSync(DIR).filter((f) => f.endsWith(".log")).sort().slice(0, -KEEP)) rmSync(path.join(DIR, old), { force: true });
+  rmSync(CURRENT, { force: true });
+}
+
+/** One more job done (while the turn is still ours); true every 10th. */
+function countRun() {
+  const runs = (Number(readJson(RUNS)) || 0) + 1;
+  writeFileSync(RUNS, String(runs));
+  return runs % LOOK_EVERY === 0;
+}
+
+const ranOut = (code, log) => code === 134 || /heap out of memory/.test(readFileSync(log, "utf8").slice(-20_000));
+
+export async function run(name, minutes, command) {
+  mkdirSync(DIR, { recursive: true });
+  if (!(await takeTurn(name))) return say(`${name} never got its turn in 6 hours`), 1;
+  const startedAt = Date.now();
+  const log = path.join(DIR, `${startedAt}-${name.replace(/[^\w.-]/g, "_")}.log`);
+  const out = openSync(log, "a");
+  const child = spawn(command[0], command.slice(1), { stdio: ["ignore", out, out], env: withMemory(process.env) });
+  const ended = new Promise((r) => child.on("error", (e) => (appendFileSync(log, `${e.message}\n`), r(127))).on("exit", (code, sig) => r(code ?? 128 + (os.constants.signals[sig] ?? 0))));
+  const job = { name, minutes, cwd: process.cwd(), log, pid: child.pid ?? process.pid, startedAt };
+  say(`${name} started, at most ${minutes} minutes, log ${log}`);
+  let cancelled = null;
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(sig, () => ((cancelled = sig), void stop(job.pid)));
+  // The machine doesn't sleep under a night's run.
+  if (process.platform === "darwin" && child.pid) spawn("caffeinate", ["-i", "-w", String(child.pid)], { stdio: "ignore" }).on("error", () => {}).unref();
+  const stopped = child.pid ? await guard(job) : null;
+  const code = await ended;
+  const why = stopped ?? (cancelled ? `cancelled (${cancelled})` : code === 0 ? null : ranOut(code, log) ? "ran out of memory" : `exit ${code}`);
+  const look = countRun();
+  record(job, code, why);
+  say(why ? `✘ ${name} FAILED: ${why}. The end of its log:\n${readFileSync(log, "utf8").trim().split("\n").slice(-15).join("\n")}` : `✔ ${name} passed in ${((Date.now() - startedAt) / MIN).toFixed(1)} min`);
+  const now = look && (await latest());
+  const said = now && update(now);
+  if (said) say(said);
+  return why ? code || 1 : 0;
+}
+
+/** Picks up the running job after its watchdog died; when it ends, how it went can't be known, so it counts as failed. */
+export async function watch() {
+  const job = current();
+  if (!job) return say("nothing is running, so nothing to watch"), 0;
+  if (job.watched) return say(`${job.name} is watched already`), 0;
+  say(`watching ${job.name} again`);
+  const why = (await guard(job)) ?? "its watchdog died, so how it ended is unknown: read its log or run it again";
+  record(job, null, why);
+  return say(`✘ ${job.name}: ${why}`), 1;
+}
+
+/** Proves the watchdog on two tiny jobs in a folder of their own: one that fails is told, one that overruns is stopped. */
+function proves() {
+  const dir = path.join(os.tmpdir(), `coffee-job-check-${process.pid}`);
+  const tiny = (minutes, script) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), "run", "check", "--minutes", String(minutes), "--", process.execPath, "-e", script], { env: { ...process.env, COFFEE_JOBS_DIR: dir, COFFEE_JOB_TICK_MS: "200" }, encoding: "utf8", timeout: 20_000 });
+  const fails = tiny(1, "process.exit(3)");
+  const overruns = tiny(0.01, "setInterval(() => {}, 1000)");
+  rmSync(dir, { recursive: true, force: true });
+  return fails.status === 3 && overruns.status !== 0 && /over its/.test(overruns.stdout);
+}
+
+export function check() {
+  const problems = [];
+  const line = (ok, words, fix) => { console.log(`${ok ? "✔" : "✘"} ${words}${ok ? "" : `. ${fix}`}`); if (!ok) problems.push(words); };
+  line(proves(), "the watchdog tells a failure and stops a job that overruns", "Reinstall coffee-shop-cto");
+  const free = freeMemory();
+  line(free !== null, `memory can be read (${free}% free)`, "Jobs run, but low memory won't stop them");
+  const job = current();
+  if (!job) line(true, "nothing is running now");
+  else line(job.watched, `${job.name} is running and watched`, "Run `coffee-job watch`");
+  const missed = unseen(process.cwd());
+  line(!missed.length, missed.length ? `failed and not looked at: ${missed.map((j) => `${j.name} (${j.why}, ${j.log})`).join("; ")}` : "no failure waiting to be looked at", "Read the log, then run it again");
+  if (missed.length) markSeen(process.cwd());
+  return problems.length ? 1 : 0;
+}
+
+const USAGE = "coffee-job run <name> [--minutes N] -- <command…> | coffee-job check | coffee-job watch";
+if (isMain(import.meta.url)) {
+  const [verb, name, ...rest] = process.argv.slice(2);
+  const cut = rest.indexOf("--");
+  const minutes = rest[0] === "--minutes" ? Number(rest[1]) : 60;
+  if (verb === "check") process.exitCode = check();
+  else if (verb === "watch") process.exitCode = await watch();
+  else if (verb === "run" && name && cut >= 0 && rest[cut + 1] && minutes > 0) process.exitCode = await run(name, minutes, rest.slice(cut + 1));
+  else { console.error(USAGE); process.exitCode = 2; }
+}
