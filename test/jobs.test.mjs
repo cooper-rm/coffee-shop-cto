@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { verdict } from "../bin/coffee-job.mjs";
+import { fits, verdict } from "../bin/coffee-job.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const bin = path.join(root, "bin", "coffee-job.mjs");
@@ -198,4 +198,81 @@ test("jobs:hook another project's failure is not this one's, and a broken state 
   assert.equal(other.hear({ hook_event_name: "Stop" }).status, 0);
   writeFileSync(path.join(f.env.COFFEE_JOBS_DIR, "history.jsonl"), "not json\n");
   assert.equal(f.hear({ hook_event_name: "Stop" }).status, 0);
+});
+
+// ── Small jobs: beside the big one when there is memory ──
+/** Worked out by hand: a small job may take 3 GB, and 15% of the machine must still be free after that. */
+test("jobs:fits a small job starts beside a big one only when 3 GB and 15% are free", () => {
+  // 16 GB: 3 + 2.4 = 5.4 GB, 33.75%. 32 GB: 3 + 4.8 = 7.8, 24.4%. 8 GB: 3 + 1.2 = 4.2, 52.5%.
+  assert.deepEqual([[34, 16], [33, 16], [25, 32], [24, 32], [53, 8], [52, 8]].map(([free, gb]) => fits(free, gb)), [true, false, true, false, true, false]);
+  // Memory that can't be read is no reason to try.
+  assert.equal(fits(null, 16), false);
+});
+
+test("jobs:verdict a small job goes first when memory is low, and is stopped when it isn't small", () => {
+  const small = { ...fine, small: true, gb: 1 };
+  assert.equal(verdict(small), null);
+  assert.equal(verdict({ ...small, lowLooks: 1 }), "memory ran low, and a small job goes first");
+  assert.equal(verdict({ ...small, gb: 3 }), null);
+  assert.equal(verdict({ ...small, gb: 3.1 }), "over 3 GB of memory, so not a small job: run it without --small");
+  assert.equal(verdict({ ...fine, gb: 12 }), null);
+});
+
+const until = async (ready) => { for (let i = 0; i < 100; i++) { try { if (ready()) return; } catch { /* not yet */ } await new Promise((r) => setTimeout(r, 50)); } throw new Error("never ready"); };
+/** A big job under way for `ms`; `free` is how much memory the machine is said to have. */
+async function besideBig(t, free, ms = 3000) {
+  const f = folder(t, []);
+  f.env.COFFEE_JOB_FREE = String(free);
+  const big = spawn(process.execPath, [bin, "run", "big", ...node(`setTimeout(() => {}, ${ms})`)], { cwd: f.dir, env: f.env, stdio: "ignore" });
+  t.after(() => big.kill());
+  await until(() => JSON.parse(readFileSync(path.join(f.env.COFFEE_JOBS_DIR, "current.json"), "utf8")).pid);
+  return { f, big, ended: new Promise((r) => big.on("exit", r)) };
+}
+
+test("jobs:run --small doesn't wait for a big one when there is memory, and both are recorded", async (t) => {
+  const { f, ended } = await besideBig(t, 90);
+  const r = f.job("run", "quick", "--small", ...node("0"));
+  assert.equal(r.status, 0);
+  assert.doesNotMatch(r.stdout, /waits/);
+  assert.equal(await ended, 0);
+  assert.deepEqual(kept(f).map((j) => j.name), ["quick", "big"]);
+});
+
+test("jobs:run --small waits its turn when memory is short; a big job always does", async (t) => {
+  const short = await besideBig(t, 11, 1500);
+  assert.match(short.f.job("run", "quick", "--small", ...node("0")).stdout, /quick waits for big to finish, or for memory/);
+  assert.deepEqual(kept(short.f).map((j) => j.name), ["big", "quick"]);
+  const roomy = await besideBig(t, 90, 1500);
+  assert.match(roomy.f.job("run", "next", ...node("0")).stdout, /next waits for big to finish/);
+  assert.deepEqual(kept(roomy.f).map((j) => j.name), ["big", "next"]);
+});
+
+test("jobs:run --small one small job at a time, and alone it needs no spare memory", async (t) => {
+  const f = folder(t);
+  f.env.COFFEE_JOB_FREE = "11";
+  const marks = path.join(f.dir, "marks");
+  writeFileSync(marks, "");
+  const script = `const fs = require('fs'); fs.appendFileSync(${JSON.stringify(marks)}, 'in '); setTimeout(() => fs.appendFileSync(${JSON.stringify(marks)}, 'out '), 300)`;
+  await Promise.all([1, 2, 3].map((n) => new Promise((r) => spawn(process.execPath, [bin, "run", `s${n}`, "--small", ...node(script)], { cwd: f.dir, env: f.env }).on("exit", r))));
+  assert.equal(readFileSync(marks, "utf8"), "in out in out in out ");
+  assert.equal(kept(f).length, 3);
+});
+
+test("jobs:run --small gets 2 GB for Node and 10 minutes at most", (t) => {
+  const f = folder(t);
+  assert.match(f.job("run", "quick", "--small", ...node("console.log(process.env.NODE_OPTIONS); process.exit(1)")).stdout, /--max-old-space-size=2048/);
+  assert.match(f.job("run", "quick", "--small", "--minutes", "90", ...node("0")).stdout, /at most 10 minutes/);
+  assert.match(f.job("run", "quick", "--minutes", "4", "--small", ...node("0")).stdout, /at most 4 minutes/);
+});
+
+test("jobs:check and the hook see a small job that lost its watchdog", async (t) => {
+  const f = folder(t, []);
+  const runner = spawn(process.execPath, [bin, "run", "quick", "--small", ...node("setTimeout(() => {}, 4000)")], { cwd: f.dir, env: f.env, stdio: "ignore" });
+  await until(() => JSON.parse(readFileSync(path.join(f.env.COFFEE_JOBS_DIR, "small.json"), "utf8")).pid);
+  runner.kill("SIGKILL");
+  await new Promise((r) => runner.on("exit", r));
+  assert.match(f.job("check").stdout, /✘ quick is running and watched/);
+  assert.match(f.hear({ hook_event_name: "Stop" }).stderr, /quick is running with no watchdog/);
+  assert.equal(f.job("watch").status, 1);
+  assert.match(kept(f)[0].why, /^its watchdog died/);
 });

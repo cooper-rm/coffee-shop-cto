@@ -59,6 +59,7 @@ npx coffee-timing-budget timing.json
 
 ```
 npx coffee-job run types --minutes 20 -- npx tsc --noEmit
+npx coffee-job run lint --small -- npx eslint src    # beside a big one, when there is memory
 npx coffee-job check    # is it working, is what runs now watched, what failed unseen
 npx coffee-job watch    # watch the running job again when its watchdog died
 ```
@@ -68,6 +69,9 @@ It is stopped when it runs over its minutes, says nothing and does nothing for 5
 memory stays under 10% free, or with under 3 GB of disk; a crash for lack of memory is named as one. There is no
 background service to forget: the runner is the watchdog. It is plain Node on macOS and Linux, so any agent or person can use it.
 
+A short, light job needn't wait hours behind a long one: `--small` starts beside it when 3 GB and 15% of the machine's
+memory are free, one small job at a time. It gets 10 minutes and 3 GB at most, and is the first to stop when memory runs low.
+
 In Claude Code hooks keep it on, in a project whose `package.json` lists its heavy commands:
 
 ```json
@@ -76,6 +80,10 @@ In Claude Code hooks keep it on, in a project whose `package.json` lists its hea
 
 One of those run bare is refused, with the line to run instead. A failure nobody looked at is told at the start of a
 session and before the agent stops.
+
+**A cap on agents, off unless you set it.** `"coffeeShop": { "maxAgents": 2 }` lets a Claude Code session have two agents
+working at once; a third is refused until one ends. Leave it out, or 0, for no limit. It counts the agents of one session,
+the ones agents start included; those a workflow starts are counted but not refused.
 
 ## Other tools
 
