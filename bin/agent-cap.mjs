@@ -15,7 +15,7 @@ const SESSIONS = 50;
 function readAll() {
   try {
     const all = JSON.parse(readFileSync(FILE, "utf8"));
-    return Object.fromEntries(Object.entries(all).filter(([, s]) => Array.isArray(s?.on) && Array.isArray(s.asked)));
+    return Object.fromEntries(Object.entries(all).filter(([, s]) => Array.isArray(s?.on) && s.on.every((o) => typeof o?.id === "string" && Number.isFinite(o.at)) && Array.isArray(s.asked) && s.asked.every(Number.isFinite)));
   } catch {
     return {};
   }

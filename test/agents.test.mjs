@@ -86,7 +86,7 @@ test("agents:cap a session opened again starts from none; one only compacted kee
 test("agents:cap a broken count never blocks the work", (t) => {
   const p = project(t, { maxAgents: 1 });
   p.asks();
-  for (const broken of ["{nonsense", "null", "[]", "7", '{"s1":null}', '{"s1":{"on":3}}']) {
+  for (const broken of ["{nonsense", "null", "[]", "7", '{"s1":null}', '{"s1":{"on":3}}', '{"s1":{"on":[null],"asked":[]}}', '{"s1":{"on":["a",7,{}],"asked":["x"]}}']) {
     writeFileSync(path.join(p.env.COFFEE_JOBS_DIR, "agents.json"), broken);
     // Counting again at once, not off for good.
     assert.deepEqual([p.asks(), p.asks()], [0, 2], broken);

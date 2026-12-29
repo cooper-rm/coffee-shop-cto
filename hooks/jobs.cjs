@@ -32,9 +32,8 @@ function refusal(line, heavy) {
 async function news() {
   const { markSeen, running, unseen, within } = await import(pathToFileURL(job).href);
   const said = unseen(root).map((j) => `${j.name} failed: ${j.why}. Log: ${j.log}`);
-  if (said.length) markSeen(root);
   for (const now of running()) if (!now.watched && within(now.cwd, root)) said.push(`${now.name} is running with no watchdog. Run in the background: node "${job}" watch`);
-  return said.join("\n");
+  return { said: said.join("\n"), heard: () => markSeen(root) };
 }
 
 /** Keeps count of the session's agents; why one more can't start now, or null. */
@@ -70,9 +69,12 @@ async function main(input) {
   } else {
     // Told once already in this stop: never hold the agent twice.
     if (event.stop_hook_active) return;
-    const said = await news();
-    if (said && event.hook_event_name === "Stop") return refuse(`Before you stop, a job needs you:\n${said}`);
-    if (said) process.stdout.write(`Jobs that need you:\n${said}\n`);
+    const { said, heard } = await news();
+    if (!said) return;
+    if (event.hook_event_name === "Stop") refuse(`Before you stop, a job needs you:\n${said}`);
+    else process.stdout.write(`Jobs that need you:\n${said}\n`);
+    // Said first, noted after: cut off in between, it is said again rather than never.
+    heard();
   }
 }
 const refuse = (words) => (process.stderr.write(`${words}\n`), (process.exitCode = 2));

@@ -282,8 +282,9 @@ test("jobs:check and the hook see a small job that lost its watchdog", async (t)
 
 test("jobs:run --small alone with memory low isn't stopped at its first look", (t) => {
   const f = folder(t);
-  Object.assign(f.env, { COFFEE_JOB_FREE: "9", COFFEE_JOB_TICK_MS: "400" });
-  assert.match(f.job("run", "quick", "--small", ...node("setTimeout(() => {}, 600)")).stdout, /✔ quick passed/);
+  Object.assign(f.env, { COFFEE_JOB_FREE: "9", COFFEE_JOB_TICK_MS: "2000" });
+  // One look, ended long before the third.
+  assert.match(f.job("run", "quick", "--small", ...node("setTimeout(() => {}, 300)")).stdout, /✔ quick passed/);
 });
 
 test("jobs:run a hundred jobs beside a long one never clear its log away", async (t) => {
@@ -322,4 +323,54 @@ test("jobs:run an option it doesn't know is said, not ignored", (t) => {
   const r = folder(t).job("run", "quick", "--smal", ...node("0"));
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--smal/);
+});
+
+test("jobs:run a name left out is said, not taken for a job called --small", (t) => {
+  const f = folder(t);
+  const r = f.job("run", "--small", ...node("0"));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^coffee-job run <name>/);
+  assert.equal(existsSync(f.env.COFFEE_JOBS_DIR), false);
+});
+
+test("jobs:run a lock left behind is taken over by one at a time, however many wait on it", async (t) => {
+  const f = folder(t);
+  const jobs = f.env.COFFEE_JOBS_DIR, rounds = 40, marks = path.join(f.dir, "marks");
+  mkdirSync(jobs);
+  writeFileSync(marks, "");
+  // Six ready and looking before each round starts, so they meet at the old lock together.
+  const waiter = `import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+    const { behindDoor } = await import(${JSON.stringify(new URL("../bin/coffee-job.mjs", import.meta.url).href)});
+    const say = (w) => appendFileSync(${JSON.stringify(marks)}, w);
+    for (let r = 0; r < ${rounds}; r++) {
+      writeFileSync(${JSON.stringify(f.dir)} + "/ready-" + r + "-" + process.pid, "");
+      while (!existsSync(${JSON.stringify(f.dir)} + "/go-" + r));
+      behindDoor(() => { say("in "); const until = Date.now() + 2; while (Date.now() < until); say("out "); });
+    }`;
+  const waiters = [1, 2, 3, 4, 5, 6].map(() => spawn(process.execPath, ["--input-type=module", "-e", waiter], { env: f.env }));
+  t.after(() => waiters.forEach((w) => w.kill()));
+  const all = Promise.all(waiters.map((w) => new Promise((r) => w.on("exit", r))));
+  const from = Date.now();
+  for (let r = 0; r < rounds; r++) {
+    await until(() => readdirSync(f.dir).filter((n) => n.startsWith(`ready-${r}-`)).length === 6);
+    mkdirSync(path.join(jobs, "turn"));
+    utimesSync(path.join(jobs, "turn"), Date.now() / 1000 - 60, Date.now() / 1000 - 60);
+    writeFileSync(path.join(f.dir, `go-${r}`), "");
+  }
+  assert.deepEqual(await all, [0, 0, 0, 0, 0, 0]);
+  assert.equal(readFileSync(marks, "utf8"), "in out ".repeat(6 * rounds));
+  // Nobody sat out another 10 seconds.
+  assert.ok(Date.now() - from < 10_000 * 2);
+});
+
+test("jobs:hook says what failed within its 5 seconds, even when it can't note that it did", (t) => {
+  const f = folder(t, []);
+  f.job("run", "bad", ...node("process.exit(3)"));
+  writeFileSync(path.join(f.dir, "package.json"), JSON.stringify({ coffeeShop: { heavy: [], maxAgents: 2 } }));
+  mkdirSync(path.join(f.env.COFFEE_JOBS_DIR, "turn"));
+  const from = Date.now();
+  const r = f.hear({ hook_event_name: "Stop", session_id: "s1", background_tasks: [] });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /bad failed: exit 3/);
+  assert.ok(Date.now() - from < 3500);
 });

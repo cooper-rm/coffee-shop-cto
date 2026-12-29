@@ -28,8 +28,8 @@ const MIN = 60_000;
 const GRACE_MS = 30_000;
 /** A small job makes way before the big one beside it is stopped for the same lack of memory. */
 const SMALL_GRACE_MS = 5000;
-/** A hook has 5 seconds. */
-export const HOOK_WAIT_MS = 2000;
+/** A hook has 5 seconds, and may go through the door twice. */
+export const HOOK_WAIT_MS = 1000;
 const LONGEST_WAIT_MS = 6 * 60 * MIN;
 /** A small job: this much memory and time at most. */
 const SMALL_GB = 3;
@@ -153,23 +153,21 @@ const door = path.join(DIR, "turn");
 const doorNow = (at = door) => { const d = statSync(at, { throwIfNoEntry: false }); return d && { id: `${d.ino} ${d.mtimeMs}`, age: Math.abs(Date.now() - d.mtimeMs) }; };
 /** Held for milliseconds: 10 s old, or dated ahead (the clock was set back), its holder has died. */
 const LEFT_MS = 10_000;
+const clearing = path.join(DIR, "clearing");
+const make = (at) => { try { mkdirSync(at); return true; } catch (e) { if (e.code === "EEXIST") return false; throw e; } };
+const leftBehind = (at) => doorNow(at)?.age > LEFT_MS;
 /** The door's own mark when it is ours now, or null. */
 function enter() {
-  try {
-    mkdirSync(door);
-    return doorNow()?.id ?? null;
-  } catch (e) {
-    if (e.code !== "EEXIST") throw e;
+  if (make(door)) return doorNow()?.id ?? null;
+  if (!leftBehind(door)) return null;
+  if (make(clearing)) {
+    // Only one clears at a time, and looks again first: what it saw may be gone and the door now somebody's.
+    if (leftBehind(door)) rmSync(door, { recursive: true, force: true });
+    rmSync(clearing, { recursive: true, force: true });
+  } else if (leftBehind(clearing)) {
+    // cto: two who see this at once could both clear. It takes a second death, in the microseconds of clearing up after a first.
+    rmSync(clearing, { recursive: true, force: true });
   }
-  const was = doorNow();
-  if (!was || was.age <= LEFT_MS) return null;
-  // Moved aside, which only one can do. Someone may have opened a new one in between: theirs goes back.
-  const aside = `${door}.${process.pid}`;
-  try {
-    renameSync(door, aside);
-    if (doorNow(aside)?.id !== was.id) renameSync(aside, door);
-  } catch { /* another took it away first */ }
-  rmSync(aside, { recursive: true, force: true });
   return null;
 }
 /** Only our own: one held too long has been given to somebody else. */
@@ -317,6 +315,6 @@ if (isMain(import.meta.url)) {
   }
   if (verb === "check") process.exitCode = check();
   else if (verb === "watch") process.exitCode = await watch();
-  else if (verb === "run" && name && cut >= 0 && rest[cut + 1] && minutes > 0 && !unknown) process.exitCode = await run(name, minutes, small, rest.slice(cut + 1));
+  else if (verb === "run" && name && !name.startsWith("--") && cut >= 0 && rest[cut + 1] && minutes > 0 && !unknown) process.exitCode = await run(name, minutes, small, rest.slice(cut + 1));
   else { console.error(unknown ? `coffee-job doesn't know ${unknown}. ${USAGE}` : USAGE); process.exitCode = 2; }
 }
