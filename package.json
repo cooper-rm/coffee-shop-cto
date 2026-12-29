@@ -1,6 +1,6 @@
 {
   "name": "coffee-shop-cto",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "The Coffee Shop 10: always-on rules for Claude Code, plus the lint rules and scripts that check them.",
   "type": "module",
   "license": "MIT",

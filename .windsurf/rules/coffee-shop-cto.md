@@ -133,6 +133,7 @@ a thing is a bug that hasn't shown up yet. *Check:* `/cto-rules`, `/cto-review`.
    final head with the main branch merged in. Heavy commands (a build, a type
    check, a full test run) go through `coffee-job run <name> -- <command>`, in
    the background: one at a time, watched, stopped when stuck or out of memory.
+   A short, light one takes `--small` and runs beside it when there is memory.
    `coffee-job check` proves the watchdog works; `coffee-job watch` restarts it.
 4. One review per merge by a fresh agent given only the PR and the diff;
    must-fixes fixed, every human comment read. Never auto-merge, never push to
